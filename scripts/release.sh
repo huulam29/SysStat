@@ -57,7 +57,7 @@ if [ "$FORMULA_ONLY" = 0 ]; then
   uv lock -q
   uv run -q pytest -q
   git diff --quiet || git commit -q -am "Release $TAG"  # nothing to commit if already at this version
-  { echo "SysStat $VERSION"; echo; cat "$NOTES"; } | git tag -a "$TAG" -F -
+  { echo "SysStat $VERSION"; echo; cat "$NOTES"; } | git tag -a --cleanup=whitespace "$TAG" -F -  # keep "### Added" headings
   git push -q origin main "$TAG"
 fi
 
