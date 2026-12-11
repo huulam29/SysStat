@@ -11,6 +11,11 @@ CI tags the version and publishes its GitHub release with the section as notes.
 
 ## [Unreleased]
 
+### Added
+
+- Live tab: the column the app table is sorted by is marked with ▼ in its header ("CPU % ▼" or
+  "Memory ▼"); `s` switches it.
+
 ### Changed
 
 - Releases are automatic: a pull request prepares a version with `scripts/bump-version.sh X.Y.Z`, and
