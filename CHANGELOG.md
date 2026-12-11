@@ -19,6 +19,10 @@ uses it as the tag's release notes, and starts a new empty Unreleased section.
   turned off in Settings ("Also measure system processes").
 - CPU that no process accounts for (kernel work, processes that start and end between samples) is
   shown as "(kernel & short-lived)" instead of being left out.
+- Alerts stay on screen until dismissed: the menu bar app shows each alert as a card at the top
+  right (with "Open dashboard" and "Dismiss"), instead of a banner that vanished after a few seconds.
+  A repeat of the same alert updates its card. Settings › "Keep alerts on screen until dismissed"
+  switches back to banners.
 - Database schema version (`PRAGMA user_version`).
 - The version is shown in the dashboard header, in the menu bar menu and by `sysstat status`, along
   with the running menu bar app's version, so you can tell when it needs a restart after an upgrade.

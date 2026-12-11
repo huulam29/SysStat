@@ -44,7 +44,7 @@ never needs the dashboard.
 | Metrics | **psutil**, plus `sysctl kern.memorystatus_vm_pressure_level` via ctypes | psutil covers CPU, memory, swap, disks, processes. Memory pressure is macOS-specific and read with one syscall. |
 | Storage | **SQLite** (stdlib `sqlite3`), **WAL** mode | No server; fast time-range queries; WAL lets the daemon write while the dashboard reads. See §5. |
 | Config | **TOML** (`tomllib` to read, `tomli-w` to write) | Human-editable, and the Settings tab can write it back. |
-| Notifications | **`osascript display notification`** | Built in, no extra install. Trade-off accepted: notifications appear under "Script Editor". `terminal-notifier` was the alternative. |
+| Notifications | **Own alert cards** in the menu bar app (`cards.py`: non-activating floating `NSPanel`s, top right, until dismissed); **`osascript display notification`** for `--headless` and when cards are turned off | osascript banners appear under "Script Editor" and vanish after ~5 s; the persistent "Alerts" style can't be requested without a signed app bundle, and the user couldn't read alerts in time. Cards are drawn on the AppKit main thread (`AppHelper.callAfter` from the monitor thread) and fall back to a banner on any error. |
 | Environment | **uv**-managed `.venv` inside the project | Nothing installed globally; `install.sh` runs `uv sync`. |
 | Platform | **macOS only** | Uses launchd, AppKit, osascript, macOS sysctls. `install.sh` refuses other systems. |
 
@@ -71,7 +71,8 @@ src/sysstat/
   apps.py               process → app name (outermost .app bundle)
   mempressure.py        memory pressure level via sysctl
   alerts.py             rule evaluation: sustain, cooldown, pause, spike events (pure logic)
-  notify.py             osascript notification
+  notify.py             osascript notification (banners)
+  cards.py              alert cards that stay on screen until dismissed
   store.py              SQLite schema, writes, queries, prune, cleanup
   daemon.py             Monitor (everything but UI), menu bar app, headless loop, priority, signals
   control.py            start / stop / status of the menu bar app, start-at-login on/off
@@ -375,7 +376,8 @@ tab rendered from Textual.
 
 ## 11. Known limitations
 
-- Notifications show as coming from "Script Editor" (osascript).
+- Banners (headless, or cards turned off) show as coming from "Script Editor" (osascript). Alert
+  cards ignore Focus / Do Not Disturb.
 - `kernel_task` is not listed by `ps`; its CPU is part of **(kernel & short-lived)**. System processes
   read through `ps` report resident memory, not footprint.
 - Processes that start and end between two samples are counted only in **(kernel & short-lived)**,

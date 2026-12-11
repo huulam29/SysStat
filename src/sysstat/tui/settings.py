@@ -64,8 +64,10 @@ class SettingsView(VerticalScroll):
                 yield Label(UNITS[name])
         yield Static("Options", classes="section")
         with Grid(classes="opts"):
-            yield Label("Send macOS notifications")
+            yield Label("Show alerts (off: only record them)")
             yield Switch(value=cfg.alerts.notifications, id="notifications")
+            yield Label("Keep alerts on screen until dismissed")
+            yield Switch(value=cfg.alerts.keep_on_screen, id="keep_on_screen")
             yield Label("Also alert on critical memory pressure")
             yield Switch(value=cfg.alerts.memory_pressure_critical, id="pressure")
             yield Label("Also measure system processes")
@@ -114,6 +116,7 @@ class SettingsView(VerticalScroll):
                 r.duration = self._num(f"{name}-duration", f"{label} 'For (s)'")
                 r.cooldown = self._num(f"{name}-cooldown", f"{label} cooldown")
             cfg.alerts.notifications = self.query_one("#notifications", Switch).value
+            cfg.alerts.keep_on_screen = self.query_one("#keep_on_screen", Switch).value
             cfg.alerts.memory_pressure_critical = self.query_one("#pressure", Switch).value
             cfg.sampling.system_processes = self.query_one("#system_processes", Switch).value
             for key in ("live_interval", "history_interval", "retention_days", "top_n", "app_min_cpu",
@@ -144,6 +147,7 @@ class SettingsView(VerticalScroll):
             self.query_one(f"#{name}-cooldown", Input).value = str(r.cooldown)
         self.query_one("#notifications", Switch).value = cfg.alerts.notifications
         self.query_one("#pressure", Switch).value = cfg.alerts.memory_pressure_critical
+        self.query_one("#keep_on_screen", Switch).value = cfg.alerts.keep_on_screen
         self.query_one("#system_processes", Switch).value = cfg.sampling.system_processes
         for k in ("live_interval", "history_interval", "retention_days", "top_n", "app_min_mem_mb"):
             self.query_one(f"#{k}", Input).value = str(getattr(cfg.sampling, k))

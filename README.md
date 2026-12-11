@@ -83,7 +83,11 @@ open dashboard and edit config.
 - Once a day (and at start-up if a day has passed) the agent cleans the database: deletes rows older
   than the retention period, compacts the file and truncates the write-ahead log.
 - An alert fires when a value stays past its threshold for *N* seconds, then waits a cooldown
-  before repeating. Each sustained breach is also stored as a *spike* with the apps on top at its peak
+  before repeating. It appears as a card at the top right of the screen that **stays until you
+  dismiss it** (or click "Open dashboard"); a repeat of the same alert updates its card, and at most
+  4 are shown (all are kept in the menu's Recent alerts and the Alerts tab). To get macOS banners
+  instead, turn off "Keep alerts on screen until dismissed" in Settings. Cards don't follow Focus /
+  Do Not Disturb. Each sustained breach is also stored as a *spike* with the apps on top at its peak
   (recorded even while alerts are paused). A spike ends once the value has stayed below the threshold
   for 10 s (a single dip doesn't split it), and at the last sample before the Mac went to sleep.
 - Settings are checked when the file is loaded: a value out of range (for example a 0 s sample

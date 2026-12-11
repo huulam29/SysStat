@@ -195,7 +195,11 @@ class Monitor:
         # Notify first: a database problem (disk full, locked) must never cost the user an alert.
         for a in res.alerts:
             log.info("Alert: %s", a.message)
-            notify.send(a.title, a.message)
+            try:
+                self.alert_sink(a)
+            except Exception:
+                log.exception("Could not show the alert; sending a notification instead")
+                notify.send(a.title, a.message)
             with self._lock:
                 self.alert_seq += 1
                 self._recent_alerts.insert(0, (a.ts, a.message))
@@ -203,6 +207,10 @@ class Monitor:
             self._db("record alert", self.store.add_alert, a.ts, a.rule, a.scope, a.value, a.threshold, a.message)
         for ev in res.spikes:
             self._spike(ev)
+
+    def alert_sink(self, a) -> None:
+        """Deliver an alert. The menu bar app replaces this with on-screen cards."""
+        notify.send(a.title, a.message)
 
     def _db(self, what: str, fn, *args):
         try:
@@ -345,6 +353,29 @@ def run_menubar(to_file: bool) -> int:
     from .selfusage import ProcUsage
 
     me = ProcUsage()
+
+    from PyObjCTools import AppHelper
+
+    from .cards import Cards
+
+    cards: list[Cards] = []  # created on the main thread, once the app runs
+
+    def show_card(a) -> None:  # main thread
+        try:
+            if not cards:
+                cards.append(Cards(open_dashboard))
+            cards[0].show((a.rule, a.scope), a.title, a.message, a.ts)
+        except Exception:
+            log.exception("Could not show the alert card; sending a notification instead")
+            notify.send(a.title, a.message)
+
+    def alert_sink(a) -> None:  # monitor thread
+        if mon.cfg.alerts.keep_on_screen:
+            AppHelper.callAfter(show_card, a)
+        else:
+            notify.send(a.title, a.message)
+
+    mon.alert_sink = alert_sink  # type: ignore[method-assign]
 
     def shutdown(reason: str) -> None:
         mon.stop_event.set()

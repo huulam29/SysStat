@@ -40,6 +40,7 @@ class Sampling:
 @dataclass
 class Alerts:
     notifications: bool = True
+    keep_on_screen: bool = True  # menu bar app: show alerts as cards that stay until dismissed
     cpu: Rule = field(default_factory=lambda: Rule(threshold=85, duration=30))
     memory: Rule = field(default_factory=lambda: Rule(threshold=90, duration=30))
     memory_pressure_critical: bool = True  # also alert when macOS reports critical pressure
