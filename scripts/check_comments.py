@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PY_GLOBS = ("src/**/*.py", "tests/**/*.py", "scripts/**/*.py")
-OTHER_GLOBS = ("*.sh", "scripts/*.sh", "sysstat", ".github/workflows/*.yml", "Formula/*.rb", "pyproject.toml")
+OTHER_GLOBS = ("*.sh", "scripts/*.sh", "spike-log", ".github/workflows/*.yml", "Formula/*.rb", "pyproject.toml")
 MAX_REFERENCE = 60
 
 PRAGMA = re.compile(

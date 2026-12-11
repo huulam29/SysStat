@@ -1,4 +1,4 @@
-class Sysstat < Formula
+class SpikeLog < Formula
   desc "System monitor for macOS: menu bar, threshold alerts, 7-day per-app history"
   homepage "https://github.com/huulam29/SysStat"
   url "https://github.com/huulam29/SysStat.git", tag: "v0.2.0"
@@ -19,32 +19,32 @@ class Sysstat < Formula
         system "uv", "sync", "--frozen", "--no-dev", "--no-editable"
       end
     end
-    (bin/"sysstat").write_env_script libexec/"sysstat", SYSSTAT_LAUNCHER: opt_bin/"sysstat"
+    (bin/"spike-log").write_env_script libexec/"spike-log", SPIKE_LOG_LAUNCHER: opt_bin/"spike-log"
   end
 
   def caveats
     <<~EOS
       Open the dashboard:
-        sysstat
+        spike-log
 
       The menu bar app (alerts and history) is not started automatically.
       Start it, and turn on start at login, from the dashboard's "Menu bar" tab, or:
-        sysstat start
-        sysstat install-agent
+        spike-log start
+        spike-log install-agent
 
-      After `brew upgrade sysstat`, restart it to load the new version:
-        sysstat stop && sysstat start
+      After `brew upgrade spike-log`, restart it to load the new version:
+        spike-log stop && spike-log start
 
-      Before `brew uninstall sysstat`, remove the login item:
-        sysstat stop && sysstat uninstall-agent
-      Settings and history stay in ~/.config/sysstat and
-      ~/Library/Application Support/sysstat until you delete them.
+      Before `brew uninstall spike-log`, remove the login item:
+        spike-log stop && spike-log uninstall-agent
+      Settings and history stay in ~/.config/spike-log and
+      ~/Library/Application Support/spike-log until you delete them.
     EOS
   end
 
   test do
-    assert_match "sysstat #{version}", shell_output("#{bin}/sysstat --version")
-    ENV["SYSSTAT_CONFIG_DIR"] = testpath/"config"
-    assert_match "config.toml", shell_output("#{bin}/sysstat config")
+    assert_match "spike-log #{version}", shell_output("#{bin}/spike-log --version")
+    ENV["SPIKE_LOG_CONFIG_DIR"] = testpath/"config"
+    assert_match "config.toml", shell_output("#{bin}/spike-log config")
   end
 end

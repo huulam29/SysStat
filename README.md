@@ -1,8 +1,24 @@
-# SysStat
+# spike-log
 
-A macOS system monitor: CPU, memory and disk in the menu bar, threshold alerts in Notification
-Center, and a terminal dashboard (Textual) with 7 days of history showing **which apps** caused
-each spike.
+A Mac slows down, its fans spin up, or memory runs out, and by the time you look, whatever caused it
+is gone. spike-log is a small macOS menu bar app that keeps watching so you don't have to: it alerts
+you when CPU, memory or disk stays past a limit, and keeps a log of every spike with **the apps that
+caused it**, so you can look back afterwards and see what happened.
+
+**Why it exists.** Slowdowns are usually short and rarely happen while you're watching. A burst of
+CPU from a background indexer, a browser tab that slowly eats gigabytes, a build that pins every
+core for a minute: each is easy to fix once you know which app it was, and hard to catch in the act.
+spike-log was built to answer one question after the fact: *what was my Mac doing just then?*
+
+**What it does.**
+
+- **Menu bar:** CPU and memory at a glance, and the apps using the most right now.
+- **Alerts that stay:** a card at the top right of the screen when a limit is crossed for a while,
+  naming the app behind it. It stays until you dismiss it, so you don't miss it while you're away.
+- **History:** 7 days of per-app CPU and memory, with each spike's start, peak and end, browsable in a
+  terminal dashboard. Open any app to see its history, or quit it (always after you confirm).
+- **Light:** about half a percent of one core and ~45 MB, measured and recorded by spike-log itself
+  (see "Staying out of the way").
 
 How it is built, and why: see [ARCHITECTURE.md](ARCHITECTURE.md).
 
@@ -11,53 +27,60 @@ How it is built, and why: see [ARCHITECTURE.md](ARCHITECTURE.md).
 ### With Homebrew
 
 ```bash
-brew tap huulam29/sysstat https://github.com/huulam29/SysStat
-brew install sysstat
+brew tap huulam29/spike-log https://github.com/huulam29/SysStat
+brew install spike-log
 ```
 
-Then run `sysstat`, and start the menu bar app from its **Menu bar** tab (or `sysstat start`;
-`sysstat install-agent` to start it at login). Homebrew does not start it for you.
+Then run `spike-log`, and start the menu bar app from its **Menu bar** tab (or `spike-log start`;
+`spike-log install-agent` to start it at login). Homebrew does not start it for you.
 
-- Upgrade: `brew update && brew upgrade sysstat`, then `sysstat stop && sysstat start`.
-- Uninstall: `sysstat stop && sysstat uninstall-agent`, then `brew uninstall sysstat`.
-  Settings and history stay in `~/.config/sysstat` and `~/Library/Application Support/sysstat`.
+- Upgrade: `brew update && brew upgrade spike-log`, then `spike-log stop && spike-log start`.
+- Uninstall: `spike-log stop && spike-log uninstall-agent`, then `brew uninstall spike-log`.
+  Settings and history stay in `~/.config/spike-log` and `~/Library/Application Support/spike-log`.
 
 Homebrew builds the formula from source, so it needs current Command Line Tools
 (Software Update, or `xcode-select --install`).
 
+### Coming from SysStat
+
+spike-log was called SysStat before 0.3.0. The first `spike-log` command you run moves your settings,
+history and logs to their new folders, replaces the old login item with the new one (if start at
+login was on), and stops the old menu bar app. With Homebrew, `brew update && brew upgrade` installs
+`spike-log` in place of `sysstat`; from a git checkout, pull and run `./install.sh` again.
+
 ### From a git checkout
 
 ```bash
-./install.sh            # venv via uv, `sysstat` in ~/.local/bin, menu bar agent at login
+./install.sh            # venv via uv, `spike-log` in ~/.local/bin, menu bar agent at login
 ./install.sh --no-agent # skip the agent
 ```
 
 Requires macOS and [uv](https://docs.astral.sh/uv/) (`brew install uv`). Use one method or the other,
-not both: each puts its own `sysstat` on your PATH.
+not both: each puts its own `spike-log` on your PATH.
 
 ## Use
 
 | Command | What it does |
 |---|---|
-| `sysstat` | Open the dashboard (Live, History, Alerts, Settings, Menu bar tabs; keys 1-5, q to quit) |
-| `sysstat start` / `stop` | Start or stop the menu bar app (e.g. after "Quit SysStat") |
-| `sysstat status` | Whether the menu bar app runs, start at login, file locations |
-| `sysstat daemon` | Run the collector + menu bar in the foreground (`--headless` for no menu bar) |
-| `sysstat install-agent` / `uninstall-agent` | Turn start at login on / off |
-| `sysstat config` | Print the config file path |
-| `sysstat cleanup` | Delete expired history and compact the database now (also runs daily on its own) |
+| `spike-log` | Open the dashboard (Live, History, Alerts, Settings, Menu bar tabs; keys 1-5, q to quit) |
+| `spike-log start` / `stop` | Start or stop the menu bar app (e.g. after "Quit spike-log") |
+| `spike-log status` | Whether the menu bar app runs, start at login, file locations |
+| `spike-log daemon` | Run the collector + menu bar in the foreground (`--headless` for no menu bar) |
+| `spike-log install-agent` / `uninstall-agent` | Turn start at login on / off |
+| `spike-log config` | Print the config file path |
+| `spike-log cleanup` | Delete expired history and compact the database now (also runs daily on its own) |
 
 **Live tab:** the Owner column shows which user each app runs as; an app whose processes run as
 two users (say, you and root) gets a row for each. Press **s** to sort by CPU or memory, and **r**
 to hide or show the apps that run as root.
 
 **Kill an app:** press **k** (Kill-it) on an app in the Live table, or press Enter on it and use the
-**Kill-it** button (or **k**) on its history screen. SysStat shows
+**Kill-it** button (or **k**) on its history screen. spike-log shows
 the processes it would end and waits for you to confirm (Cancel is the default). It asks the app to
 quit as ⌘Q does, so the app can ask to save; if it is still running after 5 seconds, you can choose
-**Force Quit**, which ends it at once and loses unsaved work. Desktop and system processes, SysStat
+**Force Quit**, which ends it at once and loses unsaved work. Desktop and system processes, spike-log
 itself, the terminal running the dashboard and other users' processes are refused. Every quit is
-listed in the Alerts tab. SysStat never quits anything on its own.
+listed in the Alerts tab. spike-log never quits anything on its own.
 
 **One app's history:** press **Enter** on an app in the Live table, in History's ranking tabs, or on
 a per-app spike. A full screen shows that app's CPU and memory for the last 1h / 6h / 24h / 3d / 7d
@@ -76,7 +99,7 @@ open dashboard and edit config.
 
 ## How it works
 
-- One background process (`launchd` agent `com.sysstat.agent`) samples every 5 s, evaluates alert
+- One background process (`launchd` agent `com.spike-log.agent`) samples every 5 s, evaluates alert
   rules, updates the menu bar, and every 30 s writes a history row: system averages plus the top 5
   apps by CPU and by memory. Helper processes are grouped under their `.app` (all Chrome helpers
   count as "Google Chrome"). For per-app history it also records every app using at least 0.5% CPU or
@@ -122,22 +145,22 @@ psutil), one `ps` run for the system's processes, free disk space looked up once
 on a background thread so the menu bar never waits for it; the dropdown is filled only when you open it, the
 title is redrawn only when it changes, timer wake-ups are batched with other timers by macOS, and the
 agent runs at "utility" QoS and nice 5 so it yields to your apps. Dashboard tabs only refresh while
-visible. The Menu bar tab shows SysStat's own usage live, and SysStat's processes are listed as
-"SysStat" (not "python") in the Live table and history.
+visible. The Menu bar tab shows spike-log's own usage live, and spike-log's processes are listed as
+"spike-log" (not "python") in the Live table and history.
 
-SysStat's own usage is also **recorded** with every history row (kept 7 days, like the rest):
-the menu bar app's exact CPU over the interval and its memory, plus all SysStat processes together
-(including an open dashboard). See it in **History › SysStat itself** (chart, average, peaks and when
+spike-log's own usage is also **recorded** with every history row (kept 7 days, like the rest):
+the menu bar app's exact CPU over the interval and its memory, plus all spike-log processes together
+(including an open dashboard). See it in **History › spike-log itself** (chart, average, peaks and when
 they happened) and as a 7-day summary in the Menu bar tab. An interval above 5% CPU is also logged as a
-warning in `~/Library/Logs/sysstat/sysstat.log`.
+warning in `~/Library/Logs/spike-log/spike-log.log`.
 
 ## Files
 
 | Path | Contents |
 |---|---|
-| `~/.config/sysstat/config.toml` | Settings (reloaded automatically by the agent) |
-| `~/Library/Application Support/sysstat/history.db` | SQLite history, pruned to 7 days |
-| `~/Library/Logs/sysstat/` | Agent logs (errors, alerts, state changes; `SYSSTAT_DEBUG=1` for more) |
+| `~/.config/spike-log/config.toml` | Settings (reloaded automatically by the agent) |
+| `~/Library/Application Support/spike-log/history.db` | SQLite history, pruned to 7 days |
+| `~/Library/Logs/spike-log/` | Agent logs (errors, alerts, state changes; `SPIKE_LOG_DEBUG=1` for more) |
 
 ## Uninstall
 
@@ -157,7 +180,7 @@ CI runs both on every pull request and fails it on a test failure or any lint fi
 in `pyproject.toml` under `[tool.ruff]`. The code has no explanatory comments: the reasons behind it are
 numbered in [DECISIONS.md](DECISIONS.md), and a line that needs one cites it, like `# D-014`.
 
-AI agents (and people) working on SysStat: see [AGENTS.md](AGENTS.md) for the rules of the road.
+AI agents (and people) working on spike-log: see [AGENTS.md](AGENTS.md) for the rules of the road.
 
 ### Changelog
 
@@ -165,8 +188,8 @@ AI agents (and people) working on SysStat: see [AGENTS.md](AGENTS.md) for the ru
 Added, Changed or Fixed. Every pull request records its changes under **Unreleased**; CI moves them into
 the version's section after the merge (below).
 
-The version is shown by `sysstat --version` and `sysstat status`, in the dashboard's header, and at the
-bottom of the menu bar menu. `sysstat status` and the dashboard's Menu bar tab also show the version the
+The version is shown by `spike-log --version` and `spike-log status`, in the dashboard's header, and at the
+bottom of the menu bar menu. `spike-log status` and the dashboard's Menu bar tab also show the version the
 menu bar app is running, and say so when it is older than the installed one (after an upgrade it keeps
 running until it is restarted).
 
@@ -192,9 +215,9 @@ none, its title becomes the entry. The release bot commits this to `main` as `Ve
   the version currently on `main` (for example several patch versions' worth of merges at once).
 
 A release tags `vX.Y.Z`, publishes the GitHub release with the version's changelog section as its notes,
-points the Homebrew formula at the new tag (bot commit `Formula: sysstat X.Y.Z [skip ci]`), then checks
-that `brew tap` + `brew install sysstat` installs that version. Users get it with
-`brew update && brew upgrade sysstat`. Versions that aren't released stay in the changelog and are
+points the Homebrew formula at the new tag (bot commit `Formula: spike-log X.Y.Z [skip ci]`), then checks
+that `brew tap` + `brew install spike-log` installs that version. Users get it with
+`brew update && brew upgrade spike-log`. Versions that aren't released stay in the changelog and are
 included in the next release's code. Releasing a version that is already tagged does nothing.
 
 To choose a minor or major version, on your branch, with the changes listed under Unreleased:
@@ -210,6 +233,6 @@ change any branch, so CI writes to `main` with its own deploy key, which the rul
 scripts/setup-release-bot.sh
 ```
 
-It creates the deploy key "SysStat release bot (CI)" with write access, stores it as the Actions secret
+It creates the deploy key "spike-log release bot (CI)" with write access, stores it as the Actions secret
 `RELEASE_DEPLOY_KEY`, adds deploy keys to the ruleset's bypass list and creates the `release` label.
 Until it has run, the `version` job fails with a message saying so; re-run it afterwards.

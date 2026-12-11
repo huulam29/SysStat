@@ -63,7 +63,7 @@ class QuitDialog(ModalScreen[str | None]):
         go = self.query_one("#go", Button)
         if plan.refusal:
             self.stage = "done"
-            text.update(f"[b]{self.app_name}[/] can't be quit from SysStat.\n\n{plan.refusal}")
+            text.update(f"[b]{self.app_name}[/] can't be quit from spike-log.\n\n{plan.refusal}")
             go.display = False
             self.query_one("#cancel", Button).label = "Close"
             return
@@ -71,10 +71,10 @@ class QuitDialog(ModalScreen[str | None]):
         own = plan.own
         lines = [f"Quit [b]{self.app_name}[/]?" + (f"  [dim]{self.usage}[/]" if self.usage else ""), ""]
         if plan.mains:
-            lines.append(f"SysStat asks the app to quit, as ⌘Q does: it may ask you to save changes, "
+            lines.append(f"spike-log asks the app to quit, as ⌘Q does: it may ask you to save changes, "
                          f"and it closes its own helpers ({_plural(len(own), 'process')} in all).")
         else:
-            lines.append(f"SysStat asks {_plural(len(own), 'process')} to stop (SIGTERM). "
+            lines.append(f"spike-log asks {_plural(len(own), 'process')} to stop (SIGTERM). "
                          "Each can clean up before it exits.")
         lines += ["", "[b]Processes[/]"]
         for p in own[:SHOW_PROCS]:

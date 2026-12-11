@@ -88,7 +88,7 @@ def test_formula_installs_a_released_version():
     import re
 
     version = re.search(r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text(), re.M).group(1)
-    formula = (ROOT / "Formula" / "sysstat.rb").read_text()
+    formula = (ROOT / "Formula" / "spike-log.rb").read_text()
     m = re.search(r'^  url "([^"]+)", tag: "v(\d+)\.(\d+)\.(\d+)"$', formula, re.M)
     assert m, "the formula should download a git tag"
     assert m.group(1) == "https://github.com/huulam29/SysStat.git"

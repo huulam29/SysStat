@@ -1,6 +1,6 @@
 import time
 
-from sysstat.daemon import Monitor
+from spike_log.daemon import Monitor
 
 
 def test_monitor_records_its_own_usage():
@@ -36,7 +36,7 @@ def test_cleanup_runs_at_most_daily(monkeypatch):
 
 
 def _cpu_only_config():
-    from sysstat import config
+    from spike_log import config
 
     cfg = config.Config()
     for name in config.RULE_NAMES:
@@ -48,7 +48,7 @@ def _cpu_only_config():
 def test_database_failure_does_not_lose_alert_or_spike(monkeypatch):
     import sqlite3
 
-    from sysstat import daemon
+    from spike_log import daemon
 
     _cpu_only_config()
     sent = []
@@ -73,7 +73,7 @@ def test_database_failure_does_not_lose_alert_or_spike(monkeypatch):
 def test_lock_survives_status_probes():
     import threading
 
-    from sysstat import control, daemon, paths
+    from spike_log import control, daemon, paths
 
     paths.data_dir().mkdir(parents=True, exist_ok=True)
     (paths.data_dir() / "daemon.lock").touch()
@@ -100,7 +100,7 @@ def test_lock_survives_status_probes():
 
 
 def test_second_daemon_still_refused():
-    from sysstat import daemon
+    from spike_log import daemon
 
     first = daemon._acquire_lock()
     assert first is not None
@@ -141,7 +141,7 @@ def test_sleep_gap_starts_a_fresh_history_window():
 
 
 def test_running_version_is_reported():
-    from sysstat import __version__, control, daemon
+    from spike_log import __version__, control, daemon
 
     fh = daemon._acquire_lock()
     try:

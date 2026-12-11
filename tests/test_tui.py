@@ -1,10 +1,10 @@
 import time
 
 from helpers import snap
-from sysstat import config
-from sysstat.store import Store
-from sysstat.tui.app import SysStatApp
-from sysstat.tui.history import Chart, HistoryView
+from spike_log import config
+from spike_log.store import Store
+from spike_log.tui.app import SpikeLogApp
+from spike_log.tui.history import Chart, HistoryView
 
 
 def seeded_store(tmp_path):
@@ -21,7 +21,7 @@ def seeded_store(tmp_path):
 
 
 async def test_tabs_render(tmp_path):
-    app = SysStatApp(store=seeded_store(tmp_path))
+    app = SpikeLogApp(store=seeded_store(tmp_path))
     async with app.run_test(size=(160, 50)) as pilot:
         await pilot.pause(1.5)
         assert app.query_one("#live-apps").row_count > 0
@@ -43,7 +43,7 @@ async def test_tabs_render(tmp_path):
 
 
 async def test_settings_save(tmp_path):
-    app = SysStatApp(store=seeded_store(tmp_path))
+    app = SpikeLogApp(store=seeded_store(tmp_path))
     async with app.run_test(size=(160, 60)) as pilot:
         await pilot.press("4")
         await pilot.pause()
@@ -58,8 +58,8 @@ async def test_settings_save(tmp_path):
 
 
 async def test_menubar_tab(tmp_path, monkeypatch):
-    from sysstat import control
-    from sysstat.tui import menubar
+    from spike_log import control
+    from spike_log.tui import menubar
 
     state = {"running": False, "login": True}
     calls = []
@@ -71,11 +71,11 @@ async def test_menubar_tab(tmp_path, monkeypatch):
     def fake_start():
         calls.append("start")
         state["running"] = True
-        return True, "Started SysStat in the menu bar."
+        return True, "Started spike-log in the menu bar."
 
     monkeypatch.setattr(menubar.control, "status", fake_status)
     monkeypatch.setattr(menubar.control, "start", fake_start)
-    app = SysStatApp(store=seeded_store(tmp_path))
+    app = SpikeLogApp(store=seeded_store(tmp_path))
     async with app.run_test(size=(150, 50)) as pilot:
         await pilot.press("5")
         await pilot.pause()
@@ -92,9 +92,9 @@ async def test_menubar_tab(tmp_path, monkeypatch):
 
 
 async def test_enter_opens_app_history(tmp_path):
-    from sysstat.tui.app_history import AppHistoryScreen
+    from spike_log.tui.app_history import AppHistoryScreen
 
-    app = SysStatApp(store=seeded_store(tmp_path))
+    app = SpikeLogApp(store=seeded_store(tmp_path))
     async with app.run_test(size=(150, 50)) as pilot:
         await pilot.pause(1.5)
         table = app.query_one("#live-apps")
@@ -129,7 +129,7 @@ MB = 1024**2
 
 
 async def test_details_at_a_zoomed_out_peak_name_the_peak_apps(tmp_path):
-    from sysstat.collector import AppUsage
+    from spike_log.collector import AppUsage
 
     st = Store(tmp_path / "h.db")
     st.db.execute("PRAGMA synchronous=OFF")
@@ -145,7 +145,7 @@ async def test_details_at_a_zoomed_out_peak_name_the_peak_apps(tmp_path):
             st.add_snapshot(snap(ts, cpu=99, apps=apps), top_n=5)
         else:
             st.add_snapshot(snap(ts, cpu=10, apps=[AppUsage("Bystander", 5.0, 100 * MB, 1)]), top_n=5)
-    app = SysStatApp(store=st)
+    app = SpikeLogApp(store=st)
     async with app.run_test(size=(160, 50)) as pilot:
         await pilot.press("2")
         await pilot.pause()
@@ -165,7 +165,7 @@ async def test_refresh_keeps_the_selected_spike(tmp_path):
         sid = st.open_spike("cpu", "system", now - 3000 + i * 600, 90 + i,
                             [{"app": f"App{i}", "cpu": 100, "rss": 1, "kind": "cpu"}])
         st.close_spike(sid, now - 2900 + i * 600)
-    app = SysStatApp(store=st)
+    app = SpikeLogApp(store=st)
     async with app.run_test(size=(160, 50)) as pilot:
         await pilot.press("2")
         await pilot.pause()
@@ -183,13 +183,13 @@ async def test_refresh_keeps_the_selected_spike(tmp_path):
 
 
 async def test_time_cursor_stays_on_its_moment(tmp_path, monkeypatch):
-    from sysstat.tui import history
+    from spike_log.tui import history
 
     st = Store(tmp_path / "h.db")
     now = time.time()
     for i in range(120):
         st.add_snapshot(snap(now - 3600 + 15 + i * 30), top_n=5)
-    app = SysStatApp(store=st)
+    app = SpikeLogApp(store=st)
     async with app.run_test(size=(160, 50)) as pilot:
         await pilot.press("2")
         await pilot.pause()
@@ -207,13 +207,13 @@ async def test_time_cursor_stays_on_its_moment(tmp_path, monkeypatch):
 
 
 async def test_alerts_tab_keeps_position_on_refresh(tmp_path):
-    from sysstat.tui.alerts_view import AlertsView
+    from spike_log.tui.alerts_view import AlertsView
 
     st = Store(tmp_path / "h.db")
     now = time.time()
     for i in range(200):
         st.add_alert(now - 600 - i * 60, "cpu", "system", 90, 85, f"alert {i}")
-    app = SysStatApp(store=st)
+    app = SpikeLogApp(store=st)
     async with app.run_test(size=(160, 40)) as pilot:
         await pilot.press("3")
         await pilot.pause()
@@ -236,14 +236,14 @@ async def test_alerts_tab_keeps_position_on_refresh(tmp_path):
 
 
 async def test_live_selection_follows_the_app(tmp_path):
-    from sysstat.collector import AppUsage
-    from sysstat.tui.app_history import AppHistoryScreen
-    from sysstat.tui.live import LiveView
+    from spike_log.collector import AppUsage
+    from spike_log.tui.app_history import AppHistoryScreen
+    from spike_log.tui.live import LiveView
 
     first = snap(1, apps=[AppUsage("Alpha", 50.0, 100 * MB, 1), AppUsage("Beta", 10.0, 100 * MB, 1)])
     second = snap(2, apps=[AppUsage("Alpha", 5.0, 100 * MB, 1), AppUsage("Beta", 60.0, 100 * MB, 1)])
     current = {"snap": first}
-    app = SysStatApp(store=Store(tmp_path / "h.db"))
+    app = SpikeLogApp(store=Store(tmp_path / "h.db"))
     async with app.run_test(size=(160, 50)) as pilot:
         lv = app.query_one(LiveView)
         lv.collector.sample = lambda: current["snap"]
@@ -262,7 +262,7 @@ async def test_live_selection_follows_the_app(tmp_path):
 async def test_settings_rejects_out_of_range_and_reloads_hand_edits(tmp_path):
     import os
 
-    app = SysStatApp(store=seeded_store(tmp_path))
+    app = SpikeLogApp(store=seeded_store(tmp_path))
     async with app.run_test(size=(160, 60)) as pilot:
         await pilot.press("4")
         await pilot.pause()
@@ -270,7 +270,7 @@ async def test_settings_rejects_out_of_range_and_reloads_hand_edits(tmp_path):
         app.query_one("#save").press()
         await pilot.pause()
         assert "Not saved" in str(app.query_one("#settings-msg").render())
-        from sysstat import paths
+        from spike_log import paths
 
         p = paths.config_file()
         cfg = config.load()
@@ -283,13 +283,13 @@ async def test_settings_rejects_out_of_range_and_reloads_hand_edits(tmp_path):
 
 
 async def test_versions_are_shown_and_a_stale_menu_bar_app_is_flagged(tmp_path, monkeypatch):
-    from sysstat import __version__, control
-    from sysstat.tui import menubar
+    from spike_log import __version__, control
+    from spike_log.tui import menubar
 
     running = {"version": "0.1.0"}
     monkeypatch.setattr(menubar.control, "status",
                         lambda: control.Status(True, 123, None, False, False, running["version"]))
-    app = SysStatApp(store=seeded_store(tmp_path))
+    app = SpikeLogApp(store=seeded_store(tmp_path))
     async with app.run_test(size=(150, 50)) as pilot:
         assert f"v{__version__}" in app.sub_title
         await pilot.press("5")
@@ -324,11 +324,11 @@ async def _press(pilot, selector: str) -> None:
 
 
 async def test_quit_dialog_confirms_then_quits_and_records(tmp_path, sleeper):
-    from sysstat.tui.quit_dialog import QuitDialog
+    from spike_log.tui.quit_dialog import QuitDialog
 
     proc = sleeper()
     store = seeded_store(tmp_path)
-    app = SysStatApp(store=store)
+    app = SpikeLogApp(store=store)
     async with app.run_test(size=(160, 50)) as pilot:
         app.open_quit_dialog(sleeper.name, "CPU 0.0%")
         await _until(pilot, lambda: isinstance(app.screen, QuitDialog) and app.screen.stage == "confirm"
@@ -356,12 +356,12 @@ async def test_quit_dialog_confirms_then_quits_and_records(tmp_path, sleeper):
 
 
 async def test_quit_dialog_offers_force_quit(tmp_path, sleeper, monkeypatch):
-    from sysstat.tui import quit_dialog
+    from spike_log.tui import quit_dialog
 
     monkeypatch.setattr(quit_dialog, "GRACE_SECONDS", 0.5)
     proc = sleeper(ignore_term=True)
     store = seeded_store(tmp_path)
-    app = SysStatApp(store=store)
+    app = SpikeLogApp(store=store)
     async with app.run_test(size=(160, 50)) as pilot:
         app.open_quit_dialog(sleeper.name)
         await _until(pilot, lambda: isinstance(app.screen, quit_dialog.QuitDialog) and app.screen.stage == "confirm")
@@ -376,9 +376,9 @@ async def test_quit_dialog_offers_force_quit(tmp_path, sleeper, monkeypatch):
 
 
 async def test_quit_dialog_refuses_protected_apps(tmp_path):
-    from sysstat.tui.quit_dialog import QuitDialog
+    from spike_log.tui.quit_dialog import QuitDialog
 
-    app = SysStatApp(store=seeded_store(tmp_path))
+    app = SpikeLogApp(store=seeded_store(tmp_path))
     async with app.run_test(size=(160, 50)) as pilot:
         app.open_quit_dialog("loginwindow")
         await _until(pilot, lambda: isinstance(app.screen, QuitDialog) and app.screen.stage == "done")
@@ -389,13 +389,13 @@ async def test_quit_dialog_refuses_protected_apps(tmp_path):
 
 
 async def test_app_history_screen_has_a_kill_button(tmp_path, sleeper):
-    from sysstat.tui.app_history import AppHistoryScreen
-    from sysstat.tui.live import LiveView
-    from sysstat.tui.quit_dialog import QuitDialog
+    from spike_log.tui.app_history import AppHistoryScreen
+    from spike_log.tui.live import LiveView
+    from spike_log.tui.quit_dialog import QuitDialog
 
     assert any(b.description == "Kill-it" for b in LiveView.BINDINGS)
     proc = sleeper()
-    app = SysStatApp(store=seeded_store(tmp_path))
+    app = SpikeLogApp(store=seeded_store(tmp_path))
     async with app.run_test(size=(160, 50)) as pilot:
         app.open_app_history(sleeper.name)
         await _until(pilot, lambda: isinstance(app.screen, AppHistoryScreen) and app.screen.query("#ah-kill"))
@@ -416,9 +416,9 @@ async def test_app_history_screen_has_a_kill_button(tmp_path, sleeper):
 
 
 async def test_live_table_marks_the_sort_column(tmp_path):
-    from sysstat.tui.live import LiveView
+    from spike_log.tui.live import LiveView
 
-    app = SysStatApp(store=Store(tmp_path / "h.db"))
+    app = SpikeLogApp(store=Store(tmp_path / "h.db"))
     async with app.run_test(size=(160, 50)) as pilot:
         await pilot.pause(1.5)
         table = app.query_one("#live-apps")
@@ -438,13 +438,13 @@ async def test_live_table_marks_the_sort_column(tmp_path):
 
 
 async def test_live_table_shows_owner_and_hides_root(tmp_path):
-    from sysstat.collector import AppUsage
-    from sysstat.tui.live import LiveView
+    from spike_log.collector import AppUsage
+    from spike_log.tui.live import LiveView
 
     owned = [AppUsage("Safari", 20.0, 100 * MB, 3, owner="me"),
              AppUsage("launchd", 10.0, 50 * MB, 1, owner="root"),
              AppUsage("Safari", 5.0, 10 * MB, 1, owner="root")]
-    app = SysStatApp(store=Store(tmp_path / "h.db"))
+    app = SpikeLogApp(store=Store(tmp_path / "h.db"))
     async with app.run_test(size=(160, 50)) as pilot:
         lv = app.query_one(LiveView)
         lv.collector.sample = lambda: snap(1, by_owner=owned)

@@ -22,13 +22,13 @@ from .alerts import GAP_INTERVALS, MIN_GAP_SECONDS, Engine, Result, SpikeEvent
 from .collector import SELF_APP, AppUsage, Collector, Snapshot
 from .store import Store
 
-log = logging.getLogger("sysstat")
+log = logging.getLogger("spike_log")
 GB = 1024**3
 OWN_CPU_WARNING_PERCENT = 5.0
 
 
 def setup_logging(to_file: bool) -> None:
-    level = logging.DEBUG if os.environ.get("SYSSTAT_DEBUG") else logging.INFO
+    level = logging.DEBUG if os.environ.get("SPIKE_LOG_DEBUG") else logging.INFO
     fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
     root = logging.getLogger()
     root.setLevel(level)
@@ -36,7 +36,7 @@ def setup_logging(to_file: bool) -> None:
     if to_file:
         paths.log_dir().mkdir(parents=True, exist_ok=True)
         handlers = [logging.handlers.RotatingFileHandler(
-            paths.log_dir() / "sysstat.log", maxBytes=1_000_000, backupCount=3)]
+            paths.log_dir() / "spike-log.log", maxBytes=1_000_000, backupCount=3)]
     for h in handlers:
         h.setFormatter(fmt)
         root.addHandler(h)
@@ -166,7 +166,7 @@ class Monitor:
         return t.user + t.system
 
     def _record_self(self, ts: float, agg: Snapshot) -> None:
-        """Store SysStat's own CPU and memory use since the previous row (D-017)."""
+        """Store spike-log's own CPU and memory use since the previous row (D-017)."""
         try:
             cpu_s, wall = self._cpu_seconds(), time.monotonic()
             mem = procinfo.footprint() or self._me.memory_info().rss
@@ -182,7 +182,7 @@ class Monitor:
         self.store.add_self_sample(ts, cpu, mem, max(total.cpu if total else 0.0, cpu),
                                    max(total.rss if total else 0, mem))
         if cpu > OWN_CPU_WARNING_PERCENT:
-            log.warning("SysStat itself used %.1f%% CPU over the last %.0fs", cpu, elapsed)
+            log.warning("spike-log itself used %.1f%% CPU over the last %.0fs", cpu, elapsed)
 
     def _handle(self, res: Result, snap: Snapshot) -> None:
         for a in res.alerts:
@@ -244,7 +244,7 @@ QOS_CLASS_UTILITY = 0x11
 
 
 def lower_priority() -> None:
-    """Run as low-importance work so SysStat never competes with the apps it watches (D-016)."""
+    """Run as low-importance work so spike-log never competes with the apps it watches (D-016)."""
     try:
         import ctypes
 
@@ -300,18 +300,18 @@ def run_headless() -> int:
     setup_logging(to_file=False)
     lock = _acquire_lock()
     if lock is None:
-        log.info("Another SysStat daemon is already running; exiting")
+        log.info("Another spike-log daemon is already running; exiting")
         return 0
     lower_priority()
     mon = Monitor()
     signal.signal(signal.SIGTERM, lambda *_: mon.stop_event.set())
     signal.signal(signal.SIGINT, lambda *_: mon.stop_event.set())
-    log.info("SysStat %s daemon started (headless)", __version__)
+    log.info("spike-log %s daemon started (headless)", __version__)
     try:
         mon.run()
     finally:
         mon.close()
-        log.info("SysStat daemon stopped")
+        log.info("spike-log daemon stopped")
     return 0
 
 
@@ -321,11 +321,11 @@ def run_menubar(to_file: bool) -> int:
     setup_logging(to_file=to_file)
     lock = _acquire_lock()
     if lock is None:
-        log.info("Another SysStat daemon is already running; exiting")
+        log.info("Another spike-log daemon is already running; exiting")
         return 0
     lower_priority()
     mon = Monitor()
-    worker = threading.Thread(target=mon.run, name="sysstat-monitor", daemon=True)
+    worker = threading.Thread(target=mon.run, name="spike-log-monitor", daemon=True)
 
     from AppKit import NSObject
 
@@ -360,7 +360,7 @@ def run_menubar(to_file: bool) -> int:
         mon.stop_event.set()
         worker.join(timeout=10)
         mon.close()
-        log.info("SysStat daemon stopped (%s)", reason)
+        log.info("spike-log daemon stopped (%s)", reason)
 
     class MenuDelegate(NSObject):
         """Fill the dropdown only when it is opened, instead of every tick."""
@@ -373,7 +373,7 @@ def run_menubar(to_file: bool) -> int:
 
     class App(rumps.App):
         def __init__(self) -> None:
-            super().__init__("SysStat", title="C --% M --%", quit_button=None)
+            super().__init__("spike-log", title="C --% M --%", quit_button=None)
             self.disk_items = [rumps.MenuItem("") for _ in range(4)]
             self.app_items = [rumps.MenuItem("") for _ in range(3)]
             self.alerts_menu = rumps.MenuItem("Recent alerts")
@@ -399,8 +399,8 @@ def run_menubar(to_file: bool) -> int:
                     ["open", "-t", str(paths.config_file())])),
                 None,
                 self.self_item,
-                rumps.MenuItem(f"SysStat {__version__}"),
-                rumps.MenuItem("Quit SysStat", callback=self.quit),
+                rumps.MenuItem(f"spike-log {__version__}"),
+                rumps.MenuItem("Quit spike-log", callback=self.quit),
             ]
             self._delegate = MenuDelegate.alloc().init()  # D-015
             self.menu._menu.setDelegate_(self._delegate)
@@ -442,7 +442,7 @@ def run_menubar(to_file: bool) -> int:
             for item, a in zip(self.app_items, snap.top_cpu(3) + [None] * 3, strict=False):
                 item.title = f"   {a.name}  {a.cpu:.0f}%  {_fmt_bytes(a.rss)}" if a else ""
                 item.hidden = a is None
-            self.self_item.title = f"SysStat itself: {me.summary()} (last minute)"
+            self.self_item.title = f"spike-log itself: {me.summary()} (last minute)"
             if mon.alert_seq != self._alert_count:
                 self._alert_count = mon.alert_seq
                 self.alerts_menu.clear()
@@ -475,7 +475,7 @@ def run_menubar(to_file: bool) -> int:
         MachSignals.signal(signal.SIGTERM, on_term)  # D-018
     except ImportError:
         signal.signal(signal.SIGTERM, on_term)
-    log.info("SysStat %s daemon started", __version__)
+    log.info("spike-log %s daemon started", __version__)
     app = App()
     worker.start()
     app.run()

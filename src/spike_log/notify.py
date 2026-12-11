@@ -12,7 +12,7 @@ def applescript_quote(s: str) -> str:
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def send(title: str, message: str, subtitle: str = "SysStat") -> None:
+def send(title: str, message: str, subtitle: str = "spike-log") -> None:
     script = (f"display notification {applescript_quote(message)} with title {applescript_quote(title)} "
               f"subtitle {applescript_quote(subtitle)}")
     try:

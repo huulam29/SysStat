@@ -1,4 +1,4 @@
-from sysstat.apps import app_name
+from spike_log.apps import app_name
 
 
 def test_helper_grouped_under_outermost_bundle():

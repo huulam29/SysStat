@@ -1,4 +1,4 @@
-"""SysStat dashboard (Textual)."""
+"""spike-log dashboard (Textual)."""
 from __future__ import annotations
 
 from textual.app import App, ComposeResult
@@ -14,8 +14,8 @@ from .menubar import MenuBarView
 from .settings import SettingsView
 
 
-class SysStatApp(App):
-    TITLE = "SysStat"
+class SpikeLogApp(App):
+    TITLE = "spike-log"
     SUB_TITLE = f"v{__version__} · CPU · Memory · Disk"
     BINDINGS = [
         Binding("q", "quit", "Quit"),
@@ -69,5 +69,5 @@ class SysStatApp(App):
 
 
 def run() -> int:
-    SysStatApp().run()
+    SpikeLogApp().run()
     return 0

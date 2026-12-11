@@ -9,16 +9,16 @@ import pytest
 @pytest.fixture(autouse=True)
 def isolated_dirs(tmp_path, monkeypatch):
     """Keep tests away from the real config, history and logs."""
-    monkeypatch.setenv("SYSSTAT_CONFIG_DIR", str(tmp_path / "config"))
-    monkeypatch.setenv("SYSSTAT_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setenv("SYSSTAT_LOG_DIR", str(tmp_path / "logs"))
+    monkeypatch.setenv("SPIKE_LOG_CONFIG_DIR", str(tmp_path / "config"))
+    monkeypatch.setenv("SPIKE_LOG_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("SPIKE_LOG_LOG_DIR", str(tmp_path / "logs"))
     return tmp_path
 
 
 @pytest.fixture(autouse=True)
 def no_real_notifications(monkeypatch):
     """A test daemon tick can cross a real threshold on the machine running the tests."""
-    from sysstat import notify
+    from spike_log import notify
 
     monkeypatch.setattr(notify, "send", lambda *a, **k: None)
 
@@ -26,9 +26,9 @@ def no_real_notifications(monkeypatch):
 @pytest.fixture
 def sleeper(monkeypatch):
     """Start /bin/sleep children grouped under a unique app name (D-040)."""
-    name = f"sysstat-test-{uuid.uuid4().hex[:8]}"
+    name = f"spike-log-test-{uuid.uuid4().hex[:8]}"
     procs: list[subprocess.Popen] = []
-    from sysstat import proccontrol
+    from spike_log import proccontrol
 
     real_group = proccontrol.group_of
 

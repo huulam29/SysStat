@@ -118,7 +118,7 @@ def _wait(running: bool, timeout: float = 5.0) -> bool:
 
 def start() -> tuple[bool, str]:
     if is_running():
-        return True, "SysStat is already running in the menu bar."
+        return True, "spike-log is already running in the menu bar."
     if paths.agent_plist().exists():
         if _launchctl("print", _target()).returncode != 0:
             _launchctl("bootstrap", _domain(), str(paths.agent_plist()))
@@ -127,14 +127,14 @@ def start() -> tuple[bool, str]:
     else:
         _spawn_detached()
     if _wait(True):
-        return True, "Started SysStat in the menu bar."
-    return False, f"SysStat did not start. See the logs in {paths.log_dir()}."
+        return True, "Started spike-log in the menu bar."
+    return False, f"spike-log did not start. See the logs in {paths.log_dir()}."
 
 
 def stop() -> tuple[bool, str]:
     pid = _lock_pid()
     if pid is None:
-        return True, "SysStat is not running."
+        return True, "spike-log is not running."
     try:
         os.kill(pid, signal.SIGTERM)
     except ProcessLookupError:
@@ -142,7 +142,7 @@ def stop() -> tuple[bool, str]:
     except PermissionError as exc:
         return False, f"Could not stop process {pid}: {exc}"
     if _wait(False, 10.0):
-        return True, "Stopped SysStat. The menu bar icon is gone and no history or alerts are recorded."
+        return True, "Stopped spike-log. The menu bar icon is gone and no history or alerts are recorded."
     return False, f"Process {pid} did not stop."
 
 
@@ -178,7 +178,7 @@ def enable_login() -> tuple[bool, str]:
             _spawn_detached()
         return False, f"launchctl bootstrap failed: {res.stderr.strip()}"
     _wait(True)
-    return True, "SysStat now starts at login, and is running in the menu bar."
+    return True, "spike-log now starts at login, and is running in the menu bar."
 
 
 def disable_login() -> tuple[bool, str]:
@@ -192,4 +192,4 @@ def disable_login() -> tuple[bool, str]:
         _spawn_detached()
         _wait(True)
     tail = " It is still running for this session." if st.running else ""
-    return True, "SysStat no longer starts at login." + tail
+    return True, "spike-log no longer starts at login." + tail

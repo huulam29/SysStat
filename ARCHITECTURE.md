@@ -1,6 +1,6 @@
-# SysStat architecture
+# spike-log architecture
 
-SysStat is a macOS-only system monitor in the spirit of Stats / iStat Menus: CPU, memory and disk in
+spike-log is a macOS-only system monitor in the spirit of Stats / iStat Menus: CPU, memory and disk in
 the menu bar, threshold alerts in Notification Center, and a terminal dashboard. Its distinguishing
 feature is a 7-day history of **which apps** caused each spike, browsable per app.
 
@@ -11,14 +11,14 @@ Smaller decisions, the ones that would otherwise be comments in the code, are nu
 ## 1. Overview
 
 ```
-Menu bar app (one background process: sysstat daemon, optionally started at login by launchd)
+Menu bar app (one background process: spike-log daemon, optionally started at login by launchd)
   Collector (psutil, sysctl) ──► Monitor.tick() every 5 s
                                    ├─► alert Engine ──► macOS notification (osascript)
                                    ├─► menu bar title / dropdown (rumps, AppKit)
                                    ├─► every 30 s: history row ──► Store (SQLite, WAL)
                                    └─► hourly prune, daily cleanup (VACUUM)
 
-Dashboard (Textual, only while open: sysstat)
+Dashboard (Textual, only while open: spike-log)
   Live tab ──► its own Collector, every 2 s
   History, Alerts, Menu bar tabs ──► Store, read-only
   Enter on an app ──► app history screen
@@ -29,8 +29,8 @@ Two processes, one database, one config file:
 
 | Process | Role | Started by |
 |---|---|---|
-| **Menu bar app** (`sysstat daemon`) | Samples, alerts, records history, shows the menu bar item | launchd at login, `sysstat start`, or the dashboard's Menu bar tab |
-| **Dashboard** (`sysstat`) | Viewer and settings editor | The user, in a terminal |
+| **Menu bar app** (`spike-log daemon`) | Samples, alerts, records history, shows the menu bar item | launchd at login, `spike-log start`, or the dashboard's Menu bar tab |
+| **Dashboard** (`spike-log`) | Viewer and settings editor | The user, in a terminal |
 
 The dashboard never needs the daemon to be running (its Live tab samples on its own), and the daemon
 never needs the dashboard.
@@ -39,7 +39,7 @@ never needs the dashboard.
 
 | Decision | Choice | Why |
 |---|---|---|
-| Language | **Python core** + a small **bash launcher** (`./sysstat`) | Textual (the requested TUI framework) is Python, so one language for everything. psutil gives per-process data directly; parsing `top`/`ps`/`vm_stat` in bash would be fragile. Bash only resolves the project path and runs the venv's Python. |
+| Language | **Python core** + a small **bash launcher** (`./spike-log`) | Textual (the requested TUI framework) is Python, so one language for everything. psutil gives per-process data directly; parsing `top`/`ps`/`vm_stat` in bash would be fragile. Bash only resolves the project path and runs the venv's Python. |
 | TUI | **Textual** + **textual-plotext** for charts | Requested by the user; plotext draws line charts in the terminal. |
 | Menu bar | **rumps** (PyObjC) | Lets the same Python process own the menu bar item; no separate Swift app. |
 | Metrics | **psutil**, plus `sysctl kern.memorystatus_vm_pressure_level` via ctypes | psutil covers CPU, memory, swap, disks, processes. Memory pressure is macOS-specific and read with one syscall. |
@@ -56,8 +56,9 @@ dev: `pytest`, `pytest-asyncio`. No database server, Docker, Node, root or Homeb
 ## 3. Source layout
 
 ```
-Formula/sysstat.rb      Homebrew formula (this repo is its tap)
-AGENTS.md               instructions for AI agents working on SysStat (CLAUDE.md imports it)
+Formula/spike-log.rb    Homebrew formula (this repo is its tap)
+formula_renames.json    tells Homebrew that the `sysstat` formula is now `spike-log` (D-043)
+AGENTS.md               instructions for AI agents working on spike-log (CLAUDE.md imports it)
 DECISIONS.md            numbered decisions (D-001...): the reasons the code doesn't carry as comments
 CHANGELOG.md            changes per version (Keep a Changelog); Unreleased until a release
 scripts/bump-version.sh choose a minor/major version in a pull request (else CI bumps the patch)
@@ -66,13 +67,14 @@ scripts/setup-release-bot.sh  one-time: CI's deploy key, its ruleset bypass, the
 scripts/changelog.py    moves Unreleased into the version's section; prints a version's notes
 scripts/lint.sh         ruff and the comment check, as CI runs them
 scripts/check_comments.py  fails on comments and multi-line docstrings outside the allowed forms (D-001)
-sysstat                 bash launcher (follows symlinks, runs .venv/bin/python -m sysstat)
-install.sh              uv sync, link ~/.local/bin/sysstat, create config, install LaunchAgent (--no-agent to skip)
+spike-log               bash launcher (follows symlinks, runs .venv/bin/python -m spike_log)
+install.sh              uv sync, link ~/.local/bin/spike-log, create config, install LaunchAgent (--no-agent to skip)
 uninstall.sh            remove agent and link; --purge also deletes config, history, logs
-src/sysstat/
+src/spike_log/
   cli.py                subcommands: tui (default), start, stop, daemon [--headless] [--log-file],
                         install-agent, uninstall-agent, status, config, cleanup
   paths.py              file locations; each overridable by env var (used by tests)
+  migrate.py            one-time move from the old name, SysStat: folders and login item (D-043)
   config.py             dataclasses + defaults, TOML load/save, mtime-based Watcher
   collector.py          Snapshot of CPU / memory / disks / per-app usage
   apps.py               process → app name (outermost .app bundle)
@@ -87,26 +89,26 @@ src/sysstat/
   proccontrol.py        Quit / Force Quit an app on request: process lookup, protections, signals
   tui/app.py            Textual App, tabs, key bindings, opens the app-history screen
   tui/live.py           Live tab
-  tui/history.py        History tab (chart, Details, Spikes, rankings, SysStat itself)
+  tui/history.py        History tab (chart, Details, Spikes, rankings, spike-log itself)
   tui/app_history.py    one app's history (full screen)
   tui/alerts_view.py    Alerts tab (alerts and quits)
   tui/quit_dialog.py    confirm-then-quit dialog (key k)
   tui/settings.py       Settings tab
-  tui/menubar.py        Menu bar tab (purpose, status, controls, SysStat's own usage)
+  tui/menubar.py        Menu bar tab (purpose, status, controls, spike-log's own usage)
 tests/                  pytest suite (unit + Textual pilot tests); never touches real config/history
 ```
 
 ## 3a. Distribution
 
-Two ways to install, which should not be mixed (each puts its own `sysstat` on PATH):
+Two ways to install, which should not be mixed (each puts its own `spike-log` on PATH):
 
 | Method | For | How |
 |---|---|---|
-| **Homebrew** | Normal use | `brew tap huulam29/sysstat https://github.com/huulam29/SysStat`, `brew install sysstat` |
-| **git checkout + `install.sh`** | Development | uv venv in the project, `~/.local/bin/sysstat` symlink |
+| **Homebrew** | Normal use | `brew tap huulam29/spike-log https://github.com/huulam29/SysStat`, `brew install spike-log` |
+| **git checkout + `install.sh`** | Development | uv venv in the project, `~/.local/bin/spike-log` symlink |
 
 Homebrew decisions (asked and confirmed):
-- **The formula lives in this repository** (`Formula/sysstat.rb`), so this repo is also the tap; no
+- **The formula lives in this repository** (`Formula/spike-log.rb`), so this repo is also the tap; no
   separate `homebrew-tap` repository to maintain.
 - **Every merge gets a version; releases are asked for.** Decided with the user: a merge that doesn't
   change the version gets the next patch version automatically; a pull request that wants a minor or
@@ -126,8 +128,8 @@ Homebrew decisions (asked and confirmed):
   - `release`: once the Homebrew check passed, and if the version on main has no tag, creates the annotated tag (notes = changelog section,
     `--cleanup=whitespace` so `###` headings survive), the GitHub release, and the bot commit pointing
     the formula at the tag.
-  - `released`: on a fresh Apple Silicon runner, `brew tap` + `brew install sysstat` from the repository
-    and checks `sysstat --version`.
+  - `released`: on a fresh Apple Silicon runner, `brew tap` + `brew install spike-log` from the repository
+    and checks `spike-log --version`.
 - **The formula installs a git tag** (`url "….git", tag: "vX.Y.Z"`), the last *released* version, not
   the version on main. It needs no sha256: the checksum of GitHub's archive can't be known before the
   tag exists (the archive embeds the commit id), and a tag needs none. A test checks the formula names a
@@ -141,19 +143,19 @@ Homebrew decisions (asked and confirmed):
 - **The repository is to be public** so Homebrew can download the archive without credentials.
   (Keeping it private and cloning via git with the keychain login was the alternative.) The visibility
   change is made by the owner on GitHub, not by tooling.
-- **Start at login stays with SysStat**, not `brew services`: one mechanism (the Menu bar tab /
-  `sysstat install-agent`), no competing launchd jobs. Homebrew prints caveats on how to start it,
+- **Start at login stays with spike-log**, not `brew services`: one mechanism (the Menu bar tab /
+  `spike-log install-agent`), no competing launchd jobs. Homebrew prints caveats on how to start it,
   restart after upgrades, and remove the login item before uninstalling.
 
 How the formula builds: it copies the source to `libexec`, then runs `uv sync --frozen --no-dev
 --no-editable` with Homebrew's `python@3.14` (`UV_PYTHON_DOWNLOADS=never`), so dependencies come from
-the pinned `uv.lock` as binary wheels. uv is a build-only dependency. `bin/sysstat` is a wrapper that
-sets **`SYSSTAT_LAUNCHER`** to the stable `/opt/homebrew/opt/sysstat/bin/sysstat`; SysStat uses that
+the pinned `uv.lock` as binary wheels. uv is a build-only dependency. `bin/spike-log` is a wrapper that
+sets **`SPIKE_LOG_LAUNCHER`** to the stable `/opt/homebrew/opt/spike-log/bin/spike-log`; spike-log uses that
 path (via `paths.launcher()`) in the LaunchAgent plist, for detached starts and for "Open dashboard",
 so the login item keeps working after `brew upgrade` changes the versioned Cellar folder. A git
-checkout has no `SYSSTAT_LAUNCHER` and uses the project's own launcher.
+checkout has no `SPIKE_LOG_LAUNCHER` and uses the project's own launcher.
 
-`sysstat --version` reads the installed package version; the formula's test checks it.
+`spike-log --version` reads the installed package version; the formula's test checks it.
 
 **Changelog.** `CHANGELOG.md` follows Keep a Changelog, newest version first. Every pull request adds
 its changes under Unreleased; the `version` job (or `scripts/bump-version.sh`) moves them into a dated
@@ -181,17 +183,17 @@ test.
 **CI runners.** The tests run on Intel (`macos-15-intel`) on every pull request: GitHub's arm64 macOS
 runners were short of capacity, and jobs waiting for one were cancelled after 15 minutes ("not acquired
 by Runner"); Intel runners start within seconds, and the tests need only uv and Python. Apple Silicon,
-the platform SysStat is built for, is tested by `apple-silicon.yml` every Monday and on demand, outside
+the platform spike-log is built for, is tested by `apple-silicon.yml` every Monday and on demand, outside
 the checks a merge waits for. The Homebrew jobs are the exception and run on Apple Silicon (`macos-15`):
 Homebrew stopped providing bottles for Intel macOS in September 2026, so on Intel `brew install` compiles
-SysStat's dependencies (python, uv, and through them rust and llvm) from source, 30 minutes or more; on
+spike-log's dependencies (python, uv, and through them rust and llvm) from source, 30 minutes or more; on
 Apple Silicon it pours bottles in about 1.5 minutes. GitHub drops Intel macOS runners in 2027, when the
 tests move to Apple Silicon too.
 Pull request runs are cancelled by a newer push; runs on main never are, since one may be releasing.
 
-**When the Homebrew job runs.** It installs SysStat the way users get it (Homebrew's Python, `uv sync
---frozen --no-dev`, the `bin/sysstat` wrapper) and runs the installed collector. That only breaks through
-packaging: the formula, `pyproject.toml`, `uv.lock`, the `sysstat` launcher, `paths.py` (the launcher
+**When the Homebrew job runs.** It installs spike-log the way users get it (Homebrew's Python, `uv sync
+--frozen --no-dev`, the `bin/spike-log` wrapper) and runs the installed collector. That only breaks through
+packaging: the formula, `pyproject.toml`, `uv.lock`, the `spike-log` launcher, `paths.py` (the launcher
 path), the CLI entry points and the version scripts; ordinary code changes are covered by the tests. So on
 pull requests it runs only when one of those files changed (job `changes`). On main it runs only before a
 release: `version` decides to release, the Homebrew check runs on that commit, and `release` tags only if it
@@ -207,7 +209,7 @@ require a review, not checks).
 ### 4.1 One process for collector, alerts and menu bar
 Decision: the collector, the alert engine, the history writer and the menu bar item are **one
 process** (`Monitor` + a rumps `App`). History and alerts must keep working while the dashboard is
-closed, and one process means one sampling pass feeds all three. `sysstat daemon --headless` runs the
+closed, and one process means one sampling pass feeds all three. `spike-log daemon --headless` runs the
 same `Monitor` without the menu bar (for testing or SSH sessions).
 
 **Threads.** `Monitor.run()` does all sampling, alert evaluation and database work on one worker
@@ -217,18 +219,18 @@ to 5 s for a dashboard that is mid-query) or a stuck volume froze the menu bar. 
 through the run loop (PyObjC `MachSignals`): a plain Python handler would only run at the next timer.
 
 A lock file (`daemon.lock`, `fcntl.flock`) guarantees a single instance. A second instance exits with
-status 0, so launchd does not keep restarting it. The lock is retried for ~3 s first: `sysstat
+status 0, so launchd does not keep restarting it. The lock is retried for ~3 s first: `spike-log
 status` and the dashboard probe it by taking it for an instant, and a daemon starting at that moment
 must not mistake the probe for another copy.
 
 ### 4.2 Running it: launchd, optional
-- **Start at login is optional.** Originally `sysstat` auto-started the menu bar app; the user decided
+- **Start at login is optional.** Originally `spike-log` auto-started the menu bar app; the user decided
   it should not always run, so starting is an explicit choice: the dashboard's **Menu bar** tab (Start,
-  Stop, "Start automatically when I log in"), or `sysstat start | stop | install-agent | uninstall-agent`.
-- LaunchAgent `com.sysstat.agent`: `RunAtLoad`, `KeepAlive = {SuccessfulExit: false}` (restart after a
-  crash, but **not** after "Quit SysStat" or Stop, which exit cleanly), `LimitLoadToSessionType = Aqua`
+  Stop, "Start automatically when I log in"), or `spike-log start | stop | install-agent | uninstall-agent`.
+- LaunchAgent `com.spike-log.agent`: `RunAtLoad`, `KeepAlive = {SuccessfulExit: false}` (restart after a
+  crash, but **not** after "Quit spike-log" or Stop, which exit cleanly), `LimitLoadToSessionType = Aqua`
   (needs the GUI session for the menu bar), `ThrottleInterval = 30` (if it keeps failing at start-up,
-  it is retried every 30 s, not 10), logs to `~/Library/Logs/sysstat/`.
+  it is retried every 30 s, not 10), logs to `~/Library/Logs/spike-log/`.
 - Stop sends SIGTERM to the PID in the lock file; the daemon closes open spikes and exits 0.
 - Turning start-at-login on while a manually started copy runs hands it over to launchd (stop, then
   bootstrap) so there is only ever one copy. Turning it off keeps the app running for the session.
@@ -247,7 +249,7 @@ history rows is therefore not lost.
 ### 4.4 Per-app attribution
 - Processes are grouped into the **outermost `.app` bundle** in their executable path, so all Chrome
   helpers count as "Google Chrome". Other processes keep their process name.
-- SysStat's own processes (`python -m sysstat …`) are labelled **"SysStat"**, not "python", so its own
+- spike-log's own processes (`python -m spike_log …`) are labelled **"spike-log"**, not "python", so its own
   share is visible like any other app's.
 - Per-app CPU is % of one core summed over the app's processes and can exceed 100%. System CPU is 0–100%.
 - **System processes are included.** A normal user can't read other users' processes (WindowServer,
@@ -305,7 +307,7 @@ left open by a crash are closed when the store is next opened; SIGTERM closes th
 
 ### 4.7 Menu bar
 Title `C 23% M 61%`. Dropdown: memory and swap, free space per volume, top 3 apps by CPU, recent alerts,
-Pause alerts, Open dashboard (runs `sysstat tui` in Terminal), Edit config file, SysStat's own usage,
+Pause alerts, Open dashboard (runs `spike-log tui` in Terminal), Edit config file, spike-log's own usage,
 Quit.
 
 ### 4.8 Config reload
@@ -319,7 +321,7 @@ and reloads its fields when the file was edited by hand.
 
 ## 5. Data model (SQLite)
 
-File: `~/Library/Application Support/sysstat/history.db`, WAL mode. The daemon is the main writer; the
+File: `~/Library/Application Support/spike-log/history.db`, WAL mode. The daemon is the main writer; the
 dashboard opens it read-only (`mode=ro`) and writes only one row per Quit / Force Quit, through a
 short separate connection (`record_process_action`).
 
@@ -331,7 +333,7 @@ short separate connection (`record_process_action`).
 | `app_usage` | tick × active app | ts, app, cpu, rss: every app ≥ 0.5% CPU **or** ≥ 50 MB, plus the top lists |
 | `spikes` | spike | rule, scope, start_ts, end_ts, peak, top_apps (JSON) |
 | `alerts` | notification sent | ts, rule, scope, value, threshold, message |
-| `self_samples` | tick | SysStat's own cpu/rss, and all SysStat processes together (total_cpu/total_rss) |
+| `self_samples` | tick | spike-log's own cpu/rss, and all spike-log processes together (total_cpu/total_rss) |
 | `process_actions` | Quit / Force Quit from the dashboard | ts, app, action (`quit` / `force quit`), pids (JSON), result |
 | `meta` | key | e.g. `last_cleanup` |
 
@@ -349,12 +351,12 @@ Decisions:
   damaged it is renamed `history.db.damaged-<time>` and a new one started (logged), instead of a crash
   that launchd would restart forever. Locked or full disks are not treated as damage.
 - **Only the daemon ends leftover spikes** (`Store(owner=True)`), at the last record before it stopped.
-  Other writers (`sysstat cleanup`) no longer close the running daemon's live spikes.
+  Other writers (`spike-log cleanup`) no longer close the running daemon's live spikes.
 - **Schema evolves by `CREATE … IF NOT EXISTS`**; queries on newer tables tolerate older databases
   (return empty) so a dashboard can open a file written by an older daemon.
 - **Maintenance:** hourly prune of rows older than the retention period; **daily cleanup** in the
   daemon (prune, `VACUUM`, `wal_checkpoint(TRUNCATE)`), also at start-up when a day has passed since
-  the last one, and on demand with `sysstat cleanup`. Chosen over a separate scheduled job: nothing is
+  the last one, and on demand with `spike-log cleanup`. Chosen over a separate scheduled job: nothing is
   written while the daemon is stopped, so there is nothing to clean then. If an open dashboard blocks
   `VACUUM`, rows are still deleted and compaction is retried the next day.
 
@@ -365,10 +367,10 @@ Tabs (keys `1`–`5`, `q` quits):
 | Tab | Shows | Data source |
 |---|---|---|
 | **Live** | CPU/memory gauges and 5-minute sparklines, disks, all apps sortable by CPU/memory (`s`), one row per app and owner, root's apps hidden or shown with `r` | Its own `Collector`, every 2 s |
-| **History** | Range 1h/24h/7d; CPU+memory chart with a time cursor (←/→, shift ×10); **Details** panel (top right) with the top apps at the cursor or the selected spike; full-width tabs: Spikes, App ranking (CPU), App ranking (memory), SysStat itself | SQLite |
+| **History** | Range 1h/24h/7d; CPU+memory chart with a time cursor (←/→, shift ×10); **Details** panel (top right) with the top apps at the cursor or the selected spike; full-width tabs: Spikes, App ranking (CPU), App ranking (memory), spike-log itself | SQLite |
 | **Alerts** | Every notification in the last 7 days, and every Quit / Force Quit you made ("You: quit") | SQLite |
 | **Settings** | All rules (enabled, threshold, duration, cooldown), notifications, pressure alert, intervals, retention, top N, app-history limits; validated before saving | config.toml |
-| **Menu bar** | What the menu bar app does, what is lost when it is not running, live status, Start/Stop, start-at-login switch, SysStat's own resource use (live and last 7 days) | control.py, psutil, SQLite |
+| **Menu bar** | What the menu bar app does, what is lost when it is not running, live status, Start/Stop, start-at-login switch, spike-log's own resource use (live and last 7 days) | control.py, psutil, SQLite |
 
 **App history screen:** Enter on an app in the Live table, a History ranking, or a per-app spike opens
 that app's history: range 1h / 6h / 24h / 3d / 7d, CPU and memory chart, averages and peaks with times,
@@ -380,18 +382,18 @@ close it and switch tab.
 **Kill-it** (`k` on the Live table; `k` or the **Kill-it** button on the app history screen that
 Enter opens) opens a dialog. The button takes no keyboard focus, so a stray Enter cannot open it. Decisions (asked and discussed):
 - **Only on request, never automatic.** Killing on a threshold was rejected: high usage is often wanted
-  work (builds, exports, indexing), and ending it loses data. SysStat observes; you decide.
+  work (builds, exports, indexing), and ending it loses data. spike-log observes; you decide.
 - **Confirm first, Cancel focused.** The dialog lists the processes it would end (pid and command).
 - **Graceful first.** An app bundle's main process (`Foo.app/Contents/MacOS/…`) is asked to quit through
   `NSRunningApplication.terminate()`, as ⌘Q: the app may ask to save, and closes its own helpers. Other
   processes get SIGTERM. After 5 s, anything still running is offered **Force Quit** (SIGKILL), again
   with Cancel focused and a warning that unsaved work is lost.
-- **Whole app, not single helpers.** The dialog acts on the app as SysStat groups it; killing one
+- **Whole app, not single helpers.** The dialog acts on the app as spike-log groups it; killing one
   helper only crashes a tab or renderer.
 - **Own processes only; no admin rights.** Other users' (system) processes are left alone, and an app
   made only of them is refused.
 - **Protected:** loginwindow, WindowServer, Dock, Finder, SystemUIServer, ControlCenter, launchd,
-  kernel_task; SysStat itself; the "(kernel & short-lived)" row; and every app the dashboard runs inside
+  kernel_task; spike-log itself; the "(kernel & short-lived)" row; and every app the dashboard runs inside
   (its terminal and shell), found from its parent processes.
 - **No pid reuse accidents.** Each process is identified by pid and start time, checked again right
   before each signal; a pid that now belongs to another process is skipped.
@@ -400,14 +402,14 @@ Enter opens) opens a dialog. The button takes no keyboard focus, so a stray Ente
 
 UI decisions made along the way:
 - Charts plot **the peak per point** when downsampling (≤ 400 points), so spikes stay visible at 7 days.
-- Chart x-axis labels are computed by SysStat, not by plotext's date parser, which ignored the local
+- Chart x-axis labels are computed by spike-log, not by plotext's date parser, which ignored the local
   timezone (labels were 7 hours off).
 - The Spikes table only moves the chart cursor when the user highlights a row (not when it refills).
 - Details sits at the right of the range selector row (6 rows tall, scrolls), so the chart and the
   tables below get the full width (user request, from a mock-up).
 - History hints point to the Menu bar tab when no recent records exist.
 
-## 7. SysStat's own footprint
+## 7. spike-log's own footprint
 
 Requirement from the user: a monitor must not itself cause the spikes it reports (unlike Activity
 Monitor). Measured on the development Mac (~500 processes); CPU is % of one core:
@@ -436,29 +438,29 @@ How:
 
 **Tracking it over time** (so a future regression can be investigated):
 - `self_samples` stores, every history row, the daemon's exact CPU over the interval (cpu-time delta,
-  so all of its work counts) and its memory, plus all SysStat processes together. The first interval
+  so all of its work counts) and its memory, plus all spike-log processes together. The first interval
   after start-up is skipped so start-up work does not appear as a spike at every login.
-- Shown in **History › SysStat itself** (chart, average, peaks with times) and as a 7-day summary in the
+- Shown in **History › spike-log itself** (chart, average, peaks with times) and as a 7-day summary in the
   Menu bar tab, next to live readings. The menu bar dropdown shows the last minute.
-- Any interval above **5% CPU** is logged as a warning in `~/Library/Logs/sysstat/sysstat.log`.
+- Any interval above **5% CPU** is logged as a warning in `~/Library/Logs/spike-log/spike-log.log`.
 - Memory fluctuates between ~30 and ~70 MB because macOS compresses idle pages; it is not growth.
 
 ## 8. Logging
 
 Per the user's global rule, routine activity is **not** logged at INFO: only start/stop, alerts, spike
 start/end, config reloads, cleanups, warnings and errors. Per-tick detail (e.g. "history row written")
-is DEBUG, enabled with `SYSSTAT_DEBUG=1`. The log rotates at 1 MB × 3.
+is DEBUG, enabled with `SPIKE_LOG_DEBUG=1`. The log rotates at 1 MB × 3.
 
 ## 9. Files on disk
 
 | Path | Contents |
 |---|---|
-| `~/.config/sysstat/config.toml` | Settings |
-| `~/Library/Application Support/sysstat/history.db` (+ `-wal`, `-shm`) | History |
-| `~/Library/Application Support/sysstat/daemon.lock` | Single-instance lock, holds the daemon PID |
-| `~/Library/Logs/sysstat/` | `sysstat.log`, launchd `stdout.log` / `stderr.log` |
-| `~/Library/LaunchAgents/com.sysstat.agent.plist` | Only when start-at-login is on |
-| `~/.local/bin/sysstat` | Symlink to the launcher |
+| `~/.config/spike-log/config.toml` | Settings |
+| `~/Library/Application Support/spike-log/history.db` (+ `-wal`, `-shm`) | History |
+| `~/Library/Application Support/spike-log/daemon.lock` | Single-instance lock, holds the daemon PID |
+| `~/Library/Logs/spike-log/` | `spike-log.log`, launchd `stdout.log` / `stderr.log` |
+| `~/Library/LaunchAgents/com.spike-log.agent.plist` | Only when start-at-login is on |
+| `~/.local/bin/spike-log` | Symlink to the launcher |
 
 ## 10. Testing
 
@@ -468,7 +470,7 @@ sustain/cooldown/pause/per-app logic, store writes/queries/prune/cleanup and old
 the fast process reader against psutil's public API, `ps` parsing and system processes being seen,
 short-lived processes counted, disk free matching Finder, config ranges, spike hysteresis and sleep gaps,
 damaged-database recovery, alerts surviving database errors, the lock against status probes,
-the History cursor and tables keeping their place on refresh, SysStat process detection, the daemon recording
+the History cursor and tables keeping their place on refresh, spike-log process detection, the daemon recording
 its own usage and the once-a-day cleanup, and Textual pilot tests for every tab, Settings validation,
 the Menu bar tab (with control functions mocked, because they act on the real launchd job) and opening
 an app's history with Enter.
@@ -498,4 +500,4 @@ tab rendered from Textual.
 - A full `brew install` has not been run end to end on the development Mac: Homebrew stopped because
   that Mac's Command Line Tools were outdated (it requires current ones to build any formula from
   source). The formula's steps were verified by hand: uv build from the lock with Python 3.14,
-  wrapper, `SYSSTAT_LAUNCHER`, `--version`, and a daemon start/stop.
+  wrapper, `SPIKE_LOG_LAUNCHER`, `--version`, and a daemon start/stop.

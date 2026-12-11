@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 import psutil
 
 from .apps import app_name
-from .collector import OTHER_APPS, SELF_APP, _is_sysstat
+from .collector import OTHER_APPS, SELF_APP, _is_spike_log
 
 log = logging.getLogger(__name__)
 
@@ -67,8 +67,8 @@ def is_main_executable(exe: str | None) -> bool:
 
 
 def group_of(p: psutil.Process, name: str | None, exe: str | None) -> str:
-    """The app name SysStat shows for this process (same grouping as the collector)."""
-    if name and name.lower().startswith("python") and _is_sysstat(p):
+    """The app name spike-log shows for this process (same grouping as the collector)."""
+    if name and name.lower().startswith("python") and _is_spike_log(p):
         return SELF_APP
     return app_name(exe, name or f"pid {p.pid}")
 
@@ -100,7 +100,7 @@ def plan(app: str) -> Plan:
     """The processes that make up `app` right now, and whether it may be quit."""
     result = Plan(app)
     if app == SELF_APP:
-        result.refusal = "SysStat does not quit itself. Use the Menu bar tab to stop the menu bar app."
+        result.refusal = "spike-log does not quit itself. Use the Menu bar tab to stop the menu bar app."
         return result
     if app in OTHER_APPS:
         result.refusal = "This row is CPU time no single process accounts for; there is nothing to quit."
@@ -110,7 +110,7 @@ def plan(app: str) -> Plan:
         return result
     hosts = _dashboard_groups()
     if app in hosts:
-        result.refusal = f"{app} is running this dashboard; quitting it would close SysStat too."
+        result.refusal = f"{app} is running this dashboard; quitting it would close spike-log too."
         return result
     uid = os.getuid()
     me = os.getpid()
@@ -129,7 +129,7 @@ def plan(app: str) -> Plan:
     if not result.procs:
         result.refusal = f"{app} is no longer running."
     elif not result.own:
-        result.refusal = (f"{app} runs as another user (system). SysStat runs without admin rights "
+        result.refusal = (f"{app} runs as another user (system). spike-log runs without admin rights "
                           "and leaves other users' processes alone.")
     return result
 

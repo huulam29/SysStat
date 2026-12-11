@@ -6,9 +6,9 @@ import uuid
 import psutil
 import pytest
 
-from sysstat import proccontrol
-from sysstat.collector import OTHER_APP, SELF_APP
-from sysstat.store import Store, record_process_action
+from spike_log import proccontrol
+from spike_log.collector import OTHER_APP, SELF_APP
+from spike_log.store import Store, record_process_action
 
 
 def test_main_executable():

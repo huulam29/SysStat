@@ -40,7 +40,7 @@ def _target_class():
     if not _TARGET:
         from AppKit import NSObject
 
-        class SysStatCardTarget(NSObject):
+        class SpikeLogCardTarget(NSObject):
             owner = None
 
             def dismiss_(self, sender):
@@ -53,7 +53,7 @@ def _target_class():
                 except Exception:
                     log.exception("Could not open the dashboard")
 
-        _TARGET.append(SysStatCardTarget)
+        _TARGET.append(SpikeLogCardTarget)
     return _TARGET[0]
 
 
