@@ -1,8 +1,7 @@
 class Sysstat < Formula
   desc "System monitor for macOS: menu bar, threshold alerts, 7-day per-app history"
   homepage "https://github.com/huulam29/SysStat"
-  # The tag is the version in pyproject.toml (scripts/bump-version.sh sets both). CI creates the tag
-  # when that version is merged to main, so this file needs no change after a release.
+  # The last released version. CI's release job creates the tag and updates this line; don't edit it.
   url "https://github.com/huulam29/SysStat.git", tag: "v0.2.0"
 
   depends_on "uv" => :build

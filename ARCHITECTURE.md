@@ -56,8 +56,11 @@ dev: `pytest`, `pytest-asyncio`. No database server, Docker, Node, root or Homeb
 
 ```
 Formula/sysstat.rb      Homebrew formula (this repo is its tap)
+AGENTS.md               instructions for AI agents working on SysStat (CLAUDE.md imports it)
 CHANGELOG.md            changes per version (Keep a Changelog); Unreleased until a release
-scripts/bump-version.sh prepare a version in a pull request (changelog, pyproject, uv.lock, formula tag)
+scripts/bump-version.sh choose a minor/major version in a pull request (else CI bumps the patch)
+scripts/version.py      the version: plan after a merge, bump (changelog, pyproject, uv.lock), formula tag
+scripts/setup-release-bot.sh  one-time: CI's deploy key, its ruleset bypass, the `release` label
 scripts/changelog.py    moves Unreleased into the version's section; prints a version's notes
 sysstat                 bash launcher (follows symlinks, runs .venv/bin/python -m sysstat)
 install.sh              uv sync, link ~/.local/bin/sysstat, create config, install LaunchAgent (--no-agent to skip)
@@ -101,16 +104,35 @@ Two ways to install, which should not be mixed (each puts its own `sysstat` on P
 Homebrew decisions (asked and confirmed):
 - **The formula lives in this repository** (`Formula/sysstat.rb`), so this repo is also the tap; no
   separate `homebrew-tap` repository to maintain.
-- **Tagged releases, made by CI.** The formula installs git tag `vX.Y.Z` (`url "….git", tag:`). A
-  version is prepared in a pull request (`scripts/bump-version.sh X.Y.Z`: changelog section,
-  `pyproject.toml`, `uv.lock`, formula tag; a test keeps the formula's tag equal to the version). After
-  the merge, CI's `release` job runs once all checks pass: if the version has no tag yet it creates the
-  annotated tag on the merge commit and the GitHub release (notes = the changelog section), then the
-  `released` job runs `brew tap` + `brew install` against it. Other pushes release nothing.
-  Why a git tag and not the archive + sha256: the repository's ruleset lets nothing but pull requests
-  (and admins) change any branch, so CI can't commit a checksum after tagging; and the checksum can't
-  be written before the merge, because GitHub's archives embed the commit id. A tag needs neither.
-  `brew upgrade` picks the new version up after `brew update`.
+- **Every merge gets a version; releases are asked for.** Decided with the user: a merge that doesn't
+  change the version gets the next patch version automatically; a pull request that wants a minor or
+  major version sets it itself (`scripts/bump-version.sh minor`) and is not bumped again. Releasing
+  (tag, GitHub release, formula) happens only for a pull request labelled `release`, or when the CI
+  workflow is run by hand with "release" ticked, so most merges don't ship.
+- **How CI does it** (`.github/workflows/ci.yml`, all after the checks pass, on main only):
+  - `version`: looks at everything merged since the bot's last commit (commits carrying the trailer
+    `Release-Bot: yes`). If the version is unchanged since then, `scripts/version.py bump` takes the next
+    patch version; if a pull request changed it, it is kept (its Unreleased entries are moved if it
+    skipped that). Commits `Version X.Y.Z [skip ci]` to main. Also decides whether to release: any
+    merged pull request in that range labelled `release`, or the run's `release` input.
+    Concurrency group `main-version` runs one at a time; a waiting run that GitHub cancels loses
+    nothing, because the next one covers its merges. If main moves during the push, it leaves the bump
+    to the newer run.
+  - `release`: if the version on main has no tag, creates the annotated tag (notes = changelog section,
+    `--cleanup=whitespace` so `###` headings survive), the GitHub release, and the bot commit pointing
+    the formula at the tag.
+  - `released`: on a fresh Intel macOS runner, `brew tap` + `brew install sysstat` from the repository
+    and checks `sysstat --version`.
+- **The formula installs a git tag** (`url "….git", tag: "vX.Y.Z"`), the last *released* version, not
+  the version on main. It needs no sha256: the checksum of GitHub's archive can't be known before the
+  tag exists (the archive embeds the commit id), and a tag needs none. A test checks the formula names a
+  version that exists in the changelog and isn't newer than `pyproject.toml`.
+- **Writing to main from CI.** The repository's ruleset ("Main", all branches) blocks branch updates
+  and creation for everyone but admins and the owner, and requires reviewed pull requests; CI's
+  `GITHUB_TOKEN` can't bypass it. CI therefore pushes with a deploy key (secret `RELEASE_DEPLOY_KEY`),
+  and the ruleset lists deploy keys as a bypass actor. `scripts/setup-release-bot.sh` sets this up (and
+  rotates the key when re-run). The bot's commits only touch the changelog, `pyproject.toml`, `uv.lock`
+  and the formula's tag line. Tags are not covered by the ruleset.
 - **The repository is to be public** so Homebrew can download the archive without credentials.
   (Keeping it private and cloning via git with the keychain login was the alternative.) The visibility
   change is made by the owner on GitHub, not by tooling.
@@ -128,10 +150,10 @@ checkout has no `SYSSTAT_LAUNCHER` and uses the project's own launcher.
 
 `sysstat --version` reads the installed package version; the formula's test checks it.
 
-**Changelog.** `CHANGELOG.md` follows Keep a Changelog, newest version first. Changes are added
-under Unreleased as they are made; `scripts/bump-version.sh` refuses an empty Unreleased, then moves
-those entries into a dated version section and updates the compare links. CI's release job uses that
-section as the tag's message and the GitHub release's notes.
+**Changelog.** `CHANGELOG.md` follows Keep a Changelog, newest version first. Every pull request adds
+its changes under Unreleased; the `version` job (or `scripts/bump-version.sh`) moves them into a dated
+version section and updates the compare links (`scripts/changelog.py`). Unreleased versions keep their
+sections; a release uses its version's section as the tag's message and the GitHub release's notes.
 
 **CI runners.** The test and Homebrew jobs run on Intel (`macos-15-intel`): GitHub's arm64 macOS
 runners were short of capacity, and jobs waiting for one were cancelled after 15 minutes (every red

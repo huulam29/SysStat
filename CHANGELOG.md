@@ -5,9 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 [Semantic Versioning](https://semver.org/).
 
 Add entries under **Unreleased** as you make changes, grouped as Added, Changed, Deprecated, Removed,
-Fixed or Security. `scripts/bump-version.sh X.Y.Z` (in a pull request) turns that section into the
-version's section, dated, and starts a new empty Unreleased section. When that pull request is merged,
-CI tags the version and publishes its GitHub release with the section as notes.
+Fixed or Security. After each merge, CI moves Unreleased into the next version's section (the next
+patch version, unless the pull request chose one with `scripts/bump-version.sh`). Versions are released
+(tag, GitHub release, Homebrew) only when asked; see README.md, "Versions and releases".
 
 ## [Unreleased]
 
@@ -26,11 +26,13 @@ CI tags the version and publishes its GitHub release with the section as notes.
 
 ### Changed
 
-- Releases are automatic: a pull request prepares a version with `scripts/bump-version.sh X.Y.Z`, and
-  after it is merged CI tags `vX.Y.Z`, publishes the GitHub release and checks `brew install` from it.
-  Pushes that don't change the version release nothing. `scripts/release.sh` is gone.
-- The Homebrew formula installs the release's git tag, so it needs no checksum and no commit after a
-  release.
+- Every merge to main gets a version: the next patch version, unless the pull request chose one with
+  `scripts/bump-version.sh minor` (or `major`, or an exact version). CI moves the Unreleased entries into
+  that version's section and commits it.
+- Releasing is separate and only on request: label the pull request `release`, or run the CI workflow
+  with "release" ticked. CI then tags the version, publishes the GitHub release, points the Homebrew
+  formula at it and checks `brew install`. `scripts/release.sh` is gone.
+- The Homebrew formula installs the released version's git tag, so it needs no checksum.
 
 ### Fixed
 

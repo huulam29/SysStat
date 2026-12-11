@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Release the version on main: tag, GitHub release, Homebrew formula"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -90,12 +95,13 @@ jobs:
       - name: brew style
         if: steps.formula.outputs.present == 'true'
         run: brew style Formula/sysstat.rb
-      - name: Formula tag matches the version
+      - name: Formula installs a released version
         if: steps.formula.outputs.present == 'true'
+        # The formula names the last released tag; CI's release job moves it.
         run: |
-          version=$(sed -nE 's/^version = "([^"]+)"/\1/p' pyproject.toml)
-          grep -q "tag: \"v$version\"" Formula/sysstat.rb \
-            || { echo "::error file=Formula/sysstat.rb::The formula's tag is not v$version (pyproject.toml). Use scripts/bump-version.sh."; exit 1; }
+          tag=$(python3 scripts/version.py formula-tag)
+          python3 scripts/changelog.py notes "$tag" > /dev/null \
+            || { echo "::error file=Formula/sysstat.rb::The formula installs v$tag, which has no CHANGELOG.md section."; exit 1; }
       - name: Build a test tap from this checkout
         if: steps.formula.outputs.present == 'true'
         run: |
@@ -133,56 +139,143 @@ jobs:
           cat "$RUNNER_TEMP/daemon.log"
           sqlite3 "$RUNNER_TEMP/d/history.db" "select count(*) from samples" | grep -qv '^0$'
 
-  release:
-    name: Release
-    # After a merge to main: if pyproject.toml's version has no tag yet, tag this commit and publish
-    # the GitHub release, with the version's CHANGELOG.md section as notes. Any other push releases
-    # nothing. A new version is prepared in a pull request with scripts/bump-version.sh.
+  version:
+    name: Version
+    # After a merge to main, give it its version, without releasing it:
+    #   - the pull request didn't change the version -> the next patch version (0.2.0 -> 0.2.1)
+    #   - it did (scripts/bump-version.sh minor ...)  -> that version, unchanged
+    # The Unreleased changelog entries move into the version's section (the pull request's title
+    # becomes the entry if it listed none). The bot commits that to main with [skip ci], using the
+    # deploy key the repository's ruleset lets through (scripts/setup-release-bot.sh).
+    # It also decides whether to release: only if a merged pull request had the `release` label, or
+    # this run was started by hand with "release" ticked.
     needs: [test, shell, audit, formula]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: write  # push the tag, create the release
+      contents: read
+      pull-requests: read  # labels of the merged pull requests
     concurrency:
-      group: release
+      # One bump at a time. GitHub keeps one waiting job per group and cancels older waiting ones;
+      # that loses nothing here, since a run versions everything merged since the bot's last commit.
+      group: main-version
       cancel-in-progress: false
     outputs:
-      released: ${{ steps.version.outputs.new }}
-      version: ${{ steps.version.outputs.version }}
+      version: ${{ steps.bump.outputs.version }}
+      release: ${{ steps.bump.outputs.release }}
+    steps:
+      - name: Release bot key
+        env:
+          KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::Secret RELEASE_DEPLOY_KEY is missing, so CI can't write the version to main. Run scripts/setup-release-bot.sh once (README, 'Versions and releases'), then re-run this workflow."
+            exit 1
+          fi
+      - uses: actions/checkout@v5
+        with:
+          ref: main  # the latest main: another merge may have landed since this run started
+          fetch-depth: 0
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+      - name: Bump
+        id: bump
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.release }}
+        run: |
+          set -euo pipefail
+          # Merges since the bot's last commit on main (the bot's commits carry "Release-Bot: yes").
+          last=$(git log -1 --format=%H --grep '^Release-Bot: yes$')
+          if [ -n "$last" ]; then range="$last..HEAD"; base_ref="$last"; else range="HEAD~1..HEAD"; base_ref="HEAD~1"; fi
+          merges=$(git log --format=%H "$range")
+
+          release=false
+          if [ "$RELEASE_INPUT" = "true" ]; then release=true; fi
+          for sha in $merges; do
+            if gh api "repos/$GITHUB_REPOSITORY/commits/$sha/pulls" -q '.[].labels[].name' | grep -qx release; then
+              release=true
+            fi
+          done
+
+          if [ -z "$merges" ]; then
+            echo "::notice::Nothing merged since the last version commit."
+          else
+            base=$(git show "$base_ref:pyproject.toml" | sed -nE 's/^version = "([^"]+)"/\1/p')
+            plan=$(python3 scripts/version.py plan "$base")
+            if [ "$plan" = "none" ]; then
+              echo "::notice::The pull request set version $(python3 scripts/version.py current) itself; kept."
+            else
+              new=${plan#bump }
+              python3 scripts/version.py bump "$new" --entry "$(git log -1 --format=%s)" > /dev/null
+              git config user.name "sysstat-release-bot"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git commit -qam "Version $new [skip ci]" -m "Release-Bot: yes"
+              if git push -q origin HEAD:main; then
+                echo "::notice::Version $new (was $base)."
+              else
+                # main moved while bumping: the run for the newer merge includes these entries.
+                echo "::warning::main moved during the bump; the run for the newer commit gives it a version."
+                release=false
+              fi
+            fi
+          fi
+          echo "version=$(python3 scripts/version.py current)" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          if [ "$release" != "true" ]; then
+            echo "::notice::Not releasing: add the 'release' label to a pull request, or run this workflow with 'release' ticked."
+          fi
+
+  release:
+    name: Release
+    # Only when asked (see `version`): tag the version on main, publish the GitHub release with its
+    # changelog section as notes, and point the Homebrew formula at the new tag (a bot commit).
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write  # create the GitHub release
+    outputs:
+      released: ${{ steps.publish.outputs.released }}
+      version: ${{ steps.publish.outputs.version }}
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: main
           fetch-depth: 0  # with tags
-      - name: Is this a new version?
-        id: version
-        run: |
-          version=$(sed -nE 's/^version = "([^"]+)"/\1/p' pyproject.toml)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
-            echo "new=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::v$version is already released; nothing to release."
-          else
-            echo "new=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::Releasing v$version."
-          fi
-      - name: Tag and publish
-        if: steps.version.outputs.new == 'true'
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+      - name: Tag, publish, update the formula
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          python3 scripts/changelog.py notes "$VERSION" > "$RUNNER_TEMP/notes.md" \
-            || { echo "::error file=CHANGELOG.md::No ## [$VERSION] section with entries."; exit 1; }
-          grep -q "tag: \"v$VERSION\"" Formula/sysstat.rb \
-            || { echo "::error file=Formula/sysstat.rb::The formula's tag is not v$VERSION."; exit 1; }
-          git config user.name "github-actions[bot]"
+          set -euo pipefail
+          version=$(python3 scripts/version.py current)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "::notice::v$version is already released."
+            echo "released=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 scripts/changelog.py notes "$version" > "$RUNNER_TEMP/notes.md" \
+            || { echo "::error file=CHANGELOG.md::No ## [$version] section with entries."; exit 1; }
+          git config user.name "sysstat-release-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # --cleanup=whitespace: keep the notes' "### Added" headings (git strips '#' lines by default).
-          { echo "SysStat $VERSION"; echo; cat "$RUNNER_TEMP/notes.md"; } \
-            | git tag -a --cleanup=whitespace "v$VERSION" "$GITHUB_SHA" -F -
-          git push origin "refs/tags/v$VERSION"
-          gh release create "v$VERSION" --verify-tag --title "SysStat $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          { echo "SysStat $version"; echo; cat "$RUNNER_TEMP/notes.md"; } \
+            | git tag -a --cleanup=whitespace "v$version" HEAD -F -
+          git push -q origin "refs/tags/v$version"
+          gh release create "v$version" --verify-tag --title "SysStat $version" --notes-file "$RUNNER_TEMP/notes.md"
+          python3 scripts/version.py set-formula "$version"
+          git commit -qam "Formula: sysstat $version [skip ci]" -m "Release-Bot: yes"
+          for attempt in 1 2 3; do  # a merge may land meanwhile; only the bot edits the formula's tag
+            if git push -q origin HEAD:main; then break; fi
+            if [ "$attempt" = 3 ]; then echo "::error::Could not push the formula update to main."; exit 1; fi
+            git pull -q --rebase origin main
+          done
+          echo "released=true" >> "$GITHUB_OUTPUT"
+          echo "::notice::Released v$version."
 
   released:
     name: brew install (released version)
