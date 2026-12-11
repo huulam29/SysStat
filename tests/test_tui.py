@@ -240,19 +240,21 @@ async def test_live_selection_follows_the_app(tmp_path):
     from sysstat.tui.app_history import AppHistoryScreen
     from sysstat.tui.live import LiveView
 
-    snaps = iter([
-        snap(1, apps=[AppUsage("Alpha", 50.0, 100 * MB, 1), AppUsage("Beta", 10.0, 100 * MB, 1)]),
-        snap(2, apps=[AppUsage("Alpha", 5.0, 100 * MB, 1), AppUsage("Beta", 60.0, 100 * MB, 1)]),
-    ])
+    first = snap(1, apps=[AppUsage("Alpha", 50.0, 100 * MB, 1), AppUsage("Beta", 10.0, 100 * MB, 1)])
+    second = snap(2, apps=[AppUsage("Alpha", 5.0, 100 * MB, 1), AppUsage("Beta", 60.0, 100 * MB, 1)])
+    current = {"snap": first}
     app = SysStatApp(store=Store(tmp_path / "h.db"))
     async with app.run_test(size=(160, 50)) as pilot:
         lv = app.query_one(LiveView)
-        lv.collector.sample = lambda: next(snaps)
+        # The tab's own timers also sample (every 2 s, sooner on a slow machine), so the fake collector
+        # returns the current snapshot as often as it is asked.
+        lv.collector.sample = lambda: current["snap"]
         lv.refresh_data()
         table = app.query_one("#live-apps")
         table.focus()
         await pilot.pause()
         assert lv._shown[table.cursor_row][0] == "Alpha"
+        current["snap"] = second
         lv.refresh_data()  # Beta becomes the busiest
         await pilot.press("enter")
         await pilot.pause()
