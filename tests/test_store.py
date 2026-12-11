@@ -1,7 +1,7 @@
 import sqlite3
 
 from helpers import snap
-from sysstat.store import Store
+from spike_log.store import Store
 
 
 def test_snapshot_queries_and_prune(tmp_path):
@@ -89,7 +89,7 @@ def test_old_database_without_self_table(tmp_path):
 
 def test_app_usage_records_active_apps_and_series(tmp_path):
     from helpers import GB
-    from sysstat.collector import AppUsage
+    from spike_log.collector import AppUsage
 
     st = Store(tmp_path / "h.db")
     apps = [AppUsage("Safari", 5.0, 1 * GB, 3), AppUsage("Xcode", 3.0, 2 * GB, 1),

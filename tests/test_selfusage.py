@@ -1,8 +1,8 @@
 import contextlib
 import time
 
-from sysstat import collector
-from sysstat.selfusage import ProcUsage
+from spike_log import collector
+from spike_log.selfusage import ProcUsage
 
 
 class FakeProc:
@@ -13,11 +13,11 @@ class FakeProc:
         return self.args
 
 
-def test_sysstat_processes_are_recognised():
-    assert collector._is_sysstat(FakeProc(["/x/.venv/bin/python", "-m", "sysstat", "daemon"]))
-    assert collector._is_sysstat(FakeProc(["python3", "/Users/me/SysStat/sysstat", "tui"]))
-    assert not collector._is_sysstat(FakeProc(["python3", "-m", "http.server"]))
-    assert not collector._is_sysstat(FakeProc(["python3", "manage.py", "sysstat"]))
+def test_spike_log_processes_are_recognised():
+    assert collector._is_spike_log(FakeProc(["/x/.venv/bin/python", "-m", "spike_log", "daemon"]))
+    assert collector._is_spike_log(FakeProc(["python3", "/Users/me/spike-log/spike-log", "tui"]))
+    assert not collector._is_spike_log(FakeProc(["python3", "-m", "http.server"]))
+    assert not collector._is_spike_log(FakeProc(["python3", "manage.py", "spike-log"]))
 
 
 def test_proc_usage_measures_own_cpu():

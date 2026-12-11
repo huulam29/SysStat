@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to SysStat are recorded here, newest first.
+All notable changes to spike-log (called SysStat before 0.3.0) are recorded here, newest first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
@@ -10,6 +10,16 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
 (tag, GitHub release, Homebrew) only when asked; see README.md, "Versions and releases".
 
 ## [Unreleased]
+
+## [0.3.0] - 2026-12-11
+
+### Changed
+
+- **SysStat is now spike-log.** The name `sysstat` is taken in Homebrew and on PyPI, so the app could not
+  be published under it. The command is now `spike-log`, and the Homebrew formula is `spike-log`.
+- Your settings, history, logs and start-at-login setting move over by themselves the first time you
+  run `spike-log`; `brew upgrade` replaces `sysstat` with `spike-log`.
+- The README now explains what spike-log is for: catching what slowed your Mac down, after the fact.
 
 ## [0.2.4] - 2026-12-11
 
@@ -146,7 +156,8 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
 - CI: tests and lint on macOS, shell script checks, dependency vulnerability audit, and a full
   Homebrew install check; Dependabot updates.
 
-[Unreleased]: https://github.com/huulam29/SysStat/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/huulam29/SysStat/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/huulam29/SysStat/compare/v0.2.4...v0.3.0
 [0.2.4]: https://github.com/huulam29/SysStat/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/huulam29/SysStat/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/huulam29/SysStat/compare/v0.2.1...v0.2.2

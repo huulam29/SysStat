@@ -1,7 +1,7 @@
 from helpers import GB, snap
-from sysstat.alerts import Engine
-from sysstat.collector import AppUsage
-from sysstat.config import Config
+from spike_log.alerts import Engine
+from spike_log.collector import AppUsage
+from spike_log.config import Config
 
 
 def cfg():
@@ -63,7 +63,7 @@ def test_sleep_ends_spikes_at_last_sample():
 
 
 def test_unattributed_cpu_never_triggers_app_rules():
-    from sysstat.collector import OTHER_APP
+    from spike_log.collector import OTHER_APP
 
     e, c = Engine(), cfg()
     c.alerts.app_cpu.duration = 0

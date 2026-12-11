@@ -15,7 +15,7 @@ from .common import fmt_ts
 
 PURPOSE = """\
 [b]What it does[/]
-The menu bar app is the part of SysStat that runs in the background. While it runs, it:
+The menu bar app is the part of spike-log that runs in the background. While it runs, it:
   • shows CPU and memory use in the menu bar, for example [b]C 23% M 61%[/]
   • checks your alert rules every few seconds and sends macOS notifications
   • records the history (and which apps caused each spike) shown in the History and Alerts tabs
@@ -67,7 +67,7 @@ class MenuBarView(VerticalScroll):
 
     def on_mount(self) -> None:
         self.query_one("#mb-status", Static).border_title = "Status"
-        self.query_one("#mb-usage", Static).border_title = "Resources used by SysStat itself"
+        self.query_one("#mb-usage", Static).border_title = "Resources used by spike-log itself"
         self.set_timer(3, lambda: setattr(self, "_me", ProcUsage()))
         self.refresh_status()
         self.set_interval(3, self._tick)
@@ -138,12 +138,12 @@ class MenuBarView(VerticalScroll):
             self._week = (
                 f"Last 7 days:   average {ws.avg_cpu:.2f}% CPU, peak {ws.peak_cpu:.2f}% "
                 f"({fmt_ts(ws.peak_cpu_ts)}), peak memory {ws.peak_rss / 1024**2:.0f} MB "
-                f"— details in History › SysStat itself" if ws.rows else
+                f"— details in History › spike-log itself" if ws.rows else
                 "Last 7 days:   no records yet (the menu bar app writes one every history interval)")
         self.query_one("#mb-usage", Static).update(
             f"{daemon}\n{self._week}\n"
             f"This dashboard: {mine_s} CPU, {self._me.rss / 1024**2:.0f} MB memory (only while it is open)\n"
-            "[dim]CPU is % of one core. SysStat runs at low priority, and appears as \"SysStat\" in the "
+            "[dim]CPU is % of one core. spike-log runs at low priority, and appears as \"spike-log\" in the "
             "Live table and History so you can see its share.[/]"
         )
 

@@ -6,7 +6,7 @@ usage() {
 usage: $0
 
 One-time setup, by a repository admin, so CI can write versions and releases to main (DECISIONS.md D-039):
-  - a deploy key with write access, "SysStat release bot (CI)", replacing any earlier one
+  - a deploy key with write access, "spike-log release bot (CI)", replacing any earlier one
   - its private half as the Actions secret RELEASE_DEPLOY_KEY (kept only in a temporary folder here)
   - deploy keys added to the bypass list of every branch ruleset
   - the 'release' label
@@ -21,15 +21,16 @@ case "${1:-}" in
 esac
 cd "$(dirname "$0")/.."
 
-TITLE="SysStat release bot (CI)"
+TITLE="spike-log release bot (CI)"
+OLD_TITLE="SysStat release bot (CI)"
 REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner)"
 echo "Repository: $REPO"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-ssh-keygen -q -t ed25519 -N "" -C "sysstat-release-bot" -f "$TMP/key"
+ssh-keygen -q -t ed25519 -N "" -C "spike-log-release-bot" -f "$TMP/key"
 
-for id in $(gh api "repos/$REPO/keys" -q ".[] | select(.title == \"$TITLE\") | .id"); do
+for id in $(gh api "repos/$REPO/keys" -q ".[] | select(.title == \"$TITLE\" or .title == \"$OLD_TITLE\") | .id"); do
   gh api -X DELETE "repos/$REPO/keys/$id" >/dev/null
   echo "Removed the previous release bot key ($id)."
 done

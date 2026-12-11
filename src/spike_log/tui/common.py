@@ -35,7 +35,7 @@ def bar(pct: float, width: int = 30) -> str:
 
 def refill(table, rows: list[tuple[str, tuple]]) -> bool:
     """Replace a DataTable's rows without moving what the user is looking at (D-030)."""
-    if getattr(table, "_sysstat_rows", None) == rows:
+    if getattr(table, "_spike_log_rows", None) == rows:
         return False
     selected = None
     if table.row_count and table.cursor_row >= 0:
@@ -47,7 +47,7 @@ def refill(table, rows: list[tuple[str, tuple]]) -> bool:
     table.clear()
     for key, cells in rows:
         table.add_row(*cells, key=key)
-    table._sysstat_rows = rows
+    table._spike_log_rows = rows
     table.call_after_refresh(table.scroll_to, y=scroll_y, animate=False)
     if selected is not None:
         for i, (key, _) in enumerate(rows):

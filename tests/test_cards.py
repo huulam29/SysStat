@@ -2,7 +2,7 @@ import time
 
 import pytest
 
-from sysstat import cards
+from spike_log import cards
 
 
 def test_stack_frames_top_right_newest_first():
@@ -80,7 +80,7 @@ def test_close_button_closes_only_its_card(stack):
 
 
 def test_monitor_uses_its_alert_sink():
-    from sysstat.daemon import Monitor
+    from spike_log.daemon import Monitor
 
     m = Monitor()
     assert m.alert_sink.__func__ is Monitor.alert_sink

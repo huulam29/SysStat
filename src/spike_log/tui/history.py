@@ -104,7 +104,7 @@ class HistoryView(Vertical):
                 yield DataTable(id="rank-cpu", cursor_type="row", zebra_stripes=True)
             with TabPane("App ranking (memory)", id="tab-rank-mem"):
                 yield DataTable(id="rank-mem", cursor_type="row", zebra_stripes=True)
-            with TabPane("SysStat itself", id="tab-self"):
+            with TabPane("spike-log itself", id="tab-self"):
                 yield Static(id="self-summary")
                 yield PlotextPlot(id="self-chart")
 
@@ -151,7 +151,7 @@ class HistoryView(Vertical):
         self._load_self(since)
 
     def _load_self(self, since: float) -> None:
-        """SysStat's own CPU and memory, recorded by the menu bar app with every history row."""
+        """spike-log's own CPU and memory, recorded by the menu bar app with every history row."""
         rows = self.store.self_series(since)
         summary = self.query_one("#self-summary", Static)
         chart = self.query_one("#self-chart", PlotextPlot)
@@ -159,7 +159,7 @@ class HistoryView(Vertical):
         plt.clear_data()
         plt.clear_figure()
         if not rows:
-            summary.update("No records of SysStat's own usage in this range yet. They are written by the "
+            summary.update("No records of spike-log's own usage in this range yet. They are written by the "
                            "menu bar app every history interval.")
             chart.refresh()
             return
@@ -167,13 +167,13 @@ class HistoryView(Vertical):
         summary.update(
             f"[b]Menu bar app[/]  average {st.avg_cpu:.2f}% CPU, peak [b]{st.peak_cpu:.2f}%[/] at "
             f"{fmt_ts(st.peak_cpu_ts)}, peak memory [b]{fmt_bytes(st.peak_rss)}[/] at {fmt_ts(st.peak_rss_ts)}\n"
-            f"[b]All SysStat processes[/] (including an open dashboard)  peak {st.peak_total_cpu:.1f}% CPU    "
+            f"[b]All spike-log processes[/] (including an open dashboard)  peak {st.peak_total_cpu:.1f}% CPU    "
             f"[dim]{st.rows} records; CPU is % of one core[/]"
         )
         pts = _bucket_max(rows, MAX_POINTS, ("cpu", "total_cpu", "rss"))
         xs = [p[0] for p in pts]
         plt.plot(xs, [p[1] for p in pts], label="Menu bar app CPU %", color="cyan")
-        plt.plot(xs, [p[2] for p in pts], label="All SysStat CPU %", color="gray")
+        plt.plot(xs, [p[2] for p in pts], label="All spike-log CPU %", color="gray")
         plt.plot(xs, [p[3] / 1024**2 for p in pts], label="Menu bar app memory MB", color="magenta", yside="right")
         fmt = "%H:%M" if self.range <= 86400 else "%a %H:%M"
         ticks = [xs[0] + (xs[-1] - xs[0]) * i / 5 for i in range(6)] if len(xs) > 1 else xs

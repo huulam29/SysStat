@@ -1,4 +1,4 @@
-"""CPU and memory used by one process (SysStat's own), averaged over a sliding window."""
+"""CPU and memory used by one process (spike-log's own), averaged over a sliding window."""
 from __future__ import annotations
 
 import time

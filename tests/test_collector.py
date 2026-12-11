@@ -6,7 +6,7 @@ import time
 import psutil
 import pytest
 
-from sysstat import collector, procinfo
+from spike_log import collector, procinfo
 
 
 def test_rusage_reader_matches_psutil_and_reports_footprint():

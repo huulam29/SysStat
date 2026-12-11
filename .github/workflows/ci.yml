@@ -41,7 +41,7 @@ jobs:
           esac
           changed=$(git diff --name-only HEAD^1 HEAD)
           echo "$changed"
-          if echo "$changed" | grep -qE '^(Formula/|pyproject\.toml$|uv\.lock$|sysstat$|src/sysstat/paths\.py$|src/sysstat/cli\.py$|src/sysstat/__init__\.py$|src/sysstat/__main__\.py$|scripts/version\.py$|scripts/changelog\.py$|\.github/workflows/ci\.yml$)'; then
+          if echo "$changed" | grep -qE '^(Formula/|pyproject\.toml$|uv\.lock$|spike-log$|src/spike_log/paths\.py$|src/spike_log/cli\.py$|src/spike_log/__init__\.py$|src/spike_log/__main__\.py$|src/spike_log/migrate\.py$|formula_renames\.json$|scripts/version\.py$|scripts/changelog\.py$|\.github/workflows/ci\.yml$)'; then
             echo "packaging=true" >> "$GITHUB_OUTPUT"
           else
             echo "packaging=false" >> "$GITHUB_OUTPUT"
@@ -85,7 +85,7 @@ jobs:
       - name: Syntax and shellcheck
         run: |
           shopt -s nullglob
-          files=(sysstat install.sh uninstall.sh scripts/*.sh)
+          files=(spike-log install.sh uninstall.sh scripts/*.sh)
           for f in "${files[@]}"; do bash -n "$f"; done
           shellcheck --version | head -2
           shellcheck "${files[@]}"
@@ -117,48 +117,48 @@ jobs:
       - name: Is there a formula?
         id: formula
         run: |
-          if [ -f Formula/sysstat.rb ]; then echo "present=true" >> "$GITHUB_OUTPUT"
+          if [ -f Formula/spike-log.rb ]; then echo "present=true" >> "$GITHUB_OUTPUT"
           else
             echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::No Formula/sysstat.rb in this revision; skipping the Homebrew check."
+            echo "::notice::No Formula/spike-log.rb in this revision; skipping the Homebrew check."
           fi
       - name: brew style
         if: steps.formula.outputs.present == 'true'
-        run: brew style Formula/sysstat.rb
+        run: brew style Formula/spike-log.rb
       - name: Formula installs a released version
         if: steps.formula.outputs.present == 'true'
         run: |
           tag=$(python3 scripts/version.py formula-tag)
           python3 scripts/changelog.py notes "$tag" > /dev/null \
-            || { echo "::error file=Formula/sysstat.rb::The formula installs v$tag, which has no CHANGELOG.md section."; exit 1; }
+            || { echo "::error file=Formula/spike-log.rb::The formula installs v$tag, which has no CHANGELOG.md section."; exit 1; }
       - name: Build a test tap from this checkout
         if: steps.formula.outputs.present == 'true'
         run: |
           version=$(sed -nE 's/^version = "([^"]+)"/\1/p' pyproject.toml)
           work="$RUNNER_TEMP/brew"
-          mkdir -p "$work/SysStat-$version"
-          git ls-files | tar cf - -T - | tar xf - -C "$work/SysStat-$version"
-          tar czf "$work/SysStat-$version.tar.gz" -C "$work" "SysStat-$version"
-          sha=$(shasum -a 256 "$work/SysStat-$version.tar.gz" | cut -d' ' -f1)
-          brew tap-new --no-git local/sysstat-ci
-          tap="$(brew --repository)/Library/Taps/local/homebrew-sysstat-ci"
-          perl -pe "s|^  url .*|  url \"file://$work/SysStat-$version.tar.gz\"\n  sha256 \"$sha\"|" \
-            Formula/sysstat.rb > "$tap/Formula/sysstat.rb"
-          grep -nE '^  (url|sha256)' "$tap/Formula/sysstat.rb"
+          mkdir -p "$work/spike-log-$version"
+          git ls-files | tar cf - -T - | tar xf - -C "$work/spike-log-$version"
+          tar czf "$work/spike-log-$version.tar.gz" -C "$work" "spike-log-$version"
+          sha=$(shasum -a 256 "$work/spike-log-$version.tar.gz" | cut -d' ' -f1)
+          brew tap-new --no-git local/spike-log-ci
+          tap="$(brew --repository)/Library/Taps/local/homebrew-spike-log-ci"
+          perl -pe "s|^  url .*|  url \"file://$work/spike-log-$version.tar.gz\"\n  sha256 \"$sha\"|" \
+            Formula/spike-log.rb > "$tap/Formula/spike-log.rb"
+          grep -nE '^  (url|sha256)' "$tap/Formula/spike-log.rb"
       - name: brew install
         if: steps.formula.outputs.present == 'true'
-        run: brew install --build-from-source --verbose local/sysstat-ci/sysstat
+        run: brew install --build-from-source --verbose local/spike-log-ci/spike-log
       - name: brew test
         if: steps.formula.outputs.present == 'true'
-        run: brew test local/sysstat-ci/sysstat
+        run: brew test local/spike-log-ci/spike-log
       - name: Installed command works
         if: steps.formula.outputs.present == 'true'
         run: |
-          sysstat --version
-          export SYSSTAT_CONFIG_DIR="$RUNNER_TEMP/c" SYSSTAT_DATA_DIR="$RUNNER_TEMP/d" SYSSTAT_LOG_DIR="$RUNNER_TEMP/l"
-          sysstat config
-          grep -q 'SYSSTAT_LAUNCHER=.*/opt/sysstat/bin/sysstat' "$(brew --prefix)/bin/sysstat"
-          sysstat daemon --headless > "$RUNNER_TEMP/daemon.log" 2>&1 &
+          spike-log --version
+          export SPIKE_LOG_CONFIG_DIR="$RUNNER_TEMP/c" SPIKE_LOG_DATA_DIR="$RUNNER_TEMP/d" SPIKE_LOG_LOG_DIR="$RUNNER_TEMP/l"
+          spike-log config
+          grep -q 'SPIKE_LOG_LAUNCHER=.*/opt/spike-log/bin/spike-log' "$(brew --prefix)/bin/spike-log"
+          spike-log daemon --headless > "$RUNNER_TEMP/daemon.log" 2>&1 &
           pid=$!
           sleep 40
           kill -TERM "$pid"; wait "$pid" || true
@@ -223,7 +223,7 @@ jobs:
             else
               new=${plan#bump }
               python3 scripts/version.py bump "$new" --entry "$(git log -1 --format=%s)" > /dev/null
-              git config user.name "sysstat-release-bot"
+              git config user.name "spike-log-release-bot"
               git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
               git commit -qam "Version $new [skip ci]" -m "Release-Bot: yes"
               if git push -q origin HEAD:main; then
@@ -272,14 +272,14 @@ jobs:
           fi
           python3 scripts/changelog.py notes "$version" > "$RUNNER_TEMP/notes.md" \
             || { echo "::error file=CHANGELOG.md::No ## [$version] section with entries."; exit 1; }
-          git config user.name "sysstat-release-bot"
+          git config user.name "spike-log-release-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          { echo "SysStat $version"; echo; cat "$RUNNER_TEMP/notes.md"; } \
+          { echo "spike-log $version"; echo; cat "$RUNNER_TEMP/notes.md"; } \
             | git tag -a --cleanup=whitespace "v$version" HEAD -F -  # D-039
           git push -q origin "refs/tags/v$version"
-          gh release create "v$version" --verify-tag --title "SysStat $version" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "v$version" --verify-tag --title "spike-log $version" --notes-file "$RUNNER_TEMP/notes.md"
           python3 scripts/version.py set-formula "$version"
-          git commit -qam "Formula: sysstat $version [skip ci]" -m "Release-Bot: yes"
+          git commit -qam "Formula: spike-log $version [skip ci]" -m "Release-Bot: yes"
           for attempt in 1 2 3; do
             if git push -q origin HEAD:main; then break; fi
             if [ "$attempt" = 3 ]; then echo "::error::Could not push the formula update to main."; exit 1; fi
@@ -302,10 +302,10 @@ jobs:
     steps:
       - name: brew tap and install
         run: |
-          brew tap "$GITHUB_REPOSITORY_OWNER/sysstat" "https://github.com/$GITHUB_REPOSITORY"
-          brew install sysstat
+          brew tap "$GITHUB_REPOSITORY_OWNER/spike-log" "https://github.com/$GITHUB_REPOSITORY"
+          brew install spike-log
       - name: Installed version
         run: |
-          sysstat --version
-          [ "$(sysstat --version)" = "sysstat $VERSION" ]
-          brew test sysstat
+          spike-log --version
+          [ "$(spike-log --version)" = "spike-log $VERSION" ]
+          brew test spike-log

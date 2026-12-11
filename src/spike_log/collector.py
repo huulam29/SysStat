@@ -59,7 +59,7 @@ class Snapshot:
 OTHER_APP = "(kernel & short-lived)"  # D-005
 OTHER_APP_NO_SYSTEM = "(system & short-lived)"
 OTHER_APPS = {OTHER_APP, OTHER_APP_NO_SYSTEM}
-SELF_APP = "SysStat"
+SELF_APP = "spike-log"
 NETWORK_FS = {"smbfs", "nfs", "afpfs", "webdav", "ftp", "cifs", "cd9660", "udf"}
 DISK_REFRESH_SECONDS = 60.0
 
@@ -148,15 +148,15 @@ def _taskinfo_reader():
     return public
 
 
-def _is_sysstat(p: psutil.Process) -> bool:
-    """SysStat's own processes (menu bar app, dashboard) run as `python -m sysstat ...`."""
+def _is_spike_log(p: psutil.Process) -> bool:
+    """spike-log's own processes (menu bar app, dashboard) run as `python -m spike_log ...`."""
     try:
         args = p.cmdline()
     except (psutil.Error, OSError):
         return False
-    if len(args) >= 3 and args[1] == "-m" and args[2] == "sysstat":
+    if len(args) >= 3 and args[1] == "-m" and args[2] == "spike_log":
         return True
-    return len(args) >= 2 and args[1].endswith("/sysstat")
+    return len(args) >= 2 and args[1].endswith("/spike-log")
 
 
 class Collector:
@@ -260,7 +260,7 @@ class Collector:
             exe = p.exe()
         except (psutil.Error, OSError):
             exe = None
-        if pname and pname.lower().startswith("python") and _is_sysstat(p):
+        if pname and pname.lower().startswith("python") and _is_spike_log(p):
             return SELF_APP, started, owner
         return app_name(exe, pname or f"pid {pid}"), started, owner
 

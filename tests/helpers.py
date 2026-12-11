@@ -1,6 +1,6 @@
 from dataclasses import replace
 
-from sysstat.collector import AppUsage, DiskUsage, Snapshot
+from spike_log.collector import AppUsage, DiskUsage, Snapshot
 
 GB = 1024**3
 

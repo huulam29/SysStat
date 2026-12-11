@@ -15,9 +15,9 @@ PROJECT_DIR="$(cd -P "$(dirname "$(resolve_symlinks "${BASH_SOURCE[0]}")")" && p
 PY="$PROJECT_DIR/.venv/bin/python"
 
 if [ ! -x "$PY" ]; then
-  echo "SysStat is not set up yet. Run: $PROJECT_DIR/install.sh" >&2
+  echo "spike-log is not set up yet. Run: $PROJECT_DIR/install.sh" >&2
   exit 1
 fi
 
 export PYTHONPATH="$PROJECT_DIR/src${PYTHONPATH:+:$PYTHONPATH}"
-exec "$PY" -m sysstat "$@"
+exec "$PY" -m spike_log "$@"

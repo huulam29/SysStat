@@ -1,6 +1,6 @@
 # Decisions
 
-Why SysStat's code is the way it is, one entry per decision. The code holds no explanatory comments
+Why spike-log's code is the way it is, one entry per decision. The code holds no explanatory comments
 (D-001): when a line would surprise a reader, it carries a short reference such as `# D-014` to the entry
 that explains it. [ARCHITECTURE.md](ARCHITECTURE.md) describes the design as a whole; this file keeps the
 smaller decisions that would otherwise live in comments.
@@ -39,7 +39,7 @@ Ignored everywhere:
 Ignored in some files:
 - tests: S101 (assert is how pytest tests), S108 (fixed /tmp paths in fake data), S110 (cleanup).
 - scripts: S101.
-- `src/sysstat/tui`: RUF012, since `BINDINGS`, `CSS` and the like are Textual class attributes the
+- `src/spike_log/tui`: RUF012, since `BINDINGS`, `CSS` and the like are Textual class attributes the
   framework reads and nothing mutates.
 Line-level exceptions (`# noqa`) and their reasons:
 - N802 on `openDashboard_` (cards.py) and `menuWillOpen_` (daemon.py): Objective-C selector names,
@@ -60,7 +60,7 @@ twice the way summed RSS does. Other users' processes (WindowServer, Spotlight's
 Machine's backupd) can't be read by a normal user, so they are read through `/bin/ps`, which macOS
 installs setuid root for this purpose; ps gives RSS, not the footprint, and CPU time at 10 ms resolution,
 so their figures are approximate. The `ps` run happens only with `system_processes` on. The rusage reader
-is checked against psutil for SysStat's own process before it is trusted.
+is checked against psutil for spike-log's own process before it is trusted.
 
 ### D-004: CPU % per process from CPU-time deltas
 CPU % is the change in a process's CPU time between two samples over the wall time between them, as a
@@ -84,10 +84,10 @@ APFS volumes of one container share their space, so they are listed once. Networ
 
 ### D-007: Fallback chain for reading a process
 `proc_pid_rusage` first (D-003). If it is unusable, psutil's C call for `proc_pidtaskinfo`, used only if its
-CPU time and RSS for SysStat's own process match the public psutil API (within 0.5 s and 64 MB);
+CPU time and RSS for spike-log's own process match the public psutil API (within 0.5 s and 64 MB);
 otherwise the public API. Any error while probing a reader means "don't use it".
 
-### D-008: System CPU % is computed by SysStat
+### D-008: System CPU % is computed by spike-log
 Whole-machine CPU % comes from the change in `psutil.cpu_times()` since the previous sample, not from
 `psutil.cpu_percent()`, whose baseline is per thread and shared by every caller in the process. The kernel
 updates these counters about once a second, so two samples closer than that can show no change; the
@@ -134,33 +134,33 @@ when it opens (`menuWillOpen_`). Its timer has a tolerance so macOS can batch wa
 to a second late). The menu delegate is kept in a Python attribute because NSMenu holds it weakly.
 Notifications run `osascript` without waiting for it.
 
-### D-016: SysStat runs as low-importance work
+### D-016: spike-log runs as low-importance work
 QoS "utility" makes macOS prefer efficiency cores and yield to user-facing apps while the menu stays
 responsive; pure "background" QoS made the menu lag when the system was busy. Threads started afterwards
 inherit it. The process also runs at `nice` 5 and the LaunchAgent uses `ProcessType` Standard, not
 Interactive, so macOS may throttle it under load.
 
-### D-017: SysStat measures itself honestly
+### D-017: spike-log measures itself honestly
 Its own usage is recorded as a CPU-time delta per history row, so everything it did counts (sampling,
-alerts, database, menu bar), both for the menu bar process alone and for all SysStat processes including an
+alerts, database, menu bar), both for the menu bar process alone and for all spike-log processes including an
 open dashboard. The first interval holds start-up work and is not recorded; the sliding window reports
 nothing until 10 s are covered. A row above `OWN_CPU_WARNING_PERCENT` (5 %, against a normal 0.3 %) also
 leaves a warning in the log.
 
 ### D-018: Signals go through the run loop
-SIGTERM (from launchd and `sysstat stop`) is delivered with `PyObjCTools.MachSignals`, through the AppKit
+SIGTERM (from launchd and `spike-log stop`) is delivered with `PyObjCTools.MachSignals`, through the AppKit
 run loop, at once. A plain Python signal handler only runs when the run loop next calls into Python, i.e.
 at the next timer.
 
 ### D-019: One daemon at a time
 The daemon holds an exclusive `flock` on `daemon.lock` for its whole life, so the file is opened without
 `with` and never closed by the code. It is opened in append mode so a second daemon doesn't truncate the
-file the first one holds. Taking the lock is retried briefly: `sysstat status` and the dashboard probe it by
+file the first one holds. Taking the lock is retried briefly: `spike-log status` and the dashboard probe it by
 taking it for an instant, and a daemon starting at that moment must not conclude it is a second copy.
 
 ### D-020: The running version is written down
 The daemon writes its version to `daemon.version`. After an upgrade the old version keeps running until
-restarted; the dashboard and `sysstat status` compare the two. A daemon without the file was started by a
+restarted; the dashboard and `spike-log status` compare the two. A daemon without the file was started by a
 version before 0.2.0.
 
 ### D-021: Stopping closes spikes
@@ -168,8 +168,8 @@ On a clean stop the daemon closes its open spikes, so the history shows when mon
 
 ### D-022: The LaunchAgent restarts only after a crash
 `KeepAlive` with `SuccessfulExit: false`: launchd restarts the daemon after a crash but not after "Quit
-SysStat" or `sysstat stop`, which exit cleanly. `ThrottleInterval` 30 retries a failing start every 30 s
-instead of launchd's 10 s. `sysstat start` with start-at-login on hands a running copy over to launchd so
+spike-log" or `spike-log stop`, which exit cleanly. `ThrottleInterval` 30 retries a failing start every 30 s
+instead of launchd's 10 s. `spike-log start` with start-at-login on hands a running copy over to launchd so
 there is only one; unloading ignores "not loaded".
 
 ### D-023: Alert cards instead of banners
@@ -195,7 +195,7 @@ lets it run alongside the daemon.
 
 ### D-025: Only the daemon repairs
 Only the owning store (the daemon) closes spikes left open by a previous run, ending them at the last record
-before it stopped; another writer such as `sysstat cleanup` must not end the daemon's live spikes. Only the
+before it stopped; another writer such as `spike-log cleanup` must not end the daemon's live spikes. Only the
 daemon, with `recover`, moves a damaged database aside and starts a new one. Locked, disk full and
 permission errors are not damage: the history is kept. A store that can't open read-only creates the
 schema so the viewer has tables to read.
@@ -239,7 +239,7 @@ clears the table's render caches. Columns are created with the sort mark already
 wide enough for it.
 
 ### D-032: The history chart
-The chart uses numeric x values with SysStat's own tick labels, because plotext's date parsing ignores
+The chart uses numeric x values with spike-log's own tick labels, because plotext's date parsing ignores
 the local time zone. Points are bucket maxima so spikes stay visible, and a point carries the timestamp of
 its bucket's highest CPU row so "apps at this point" shows the apps of the peak that is drawn. The cursor is
 a moment in time, not a row position, so new rows arriving don't move it.
@@ -256,9 +256,9 @@ happened. See ARCHITECTURE.md §6.1 for the safety rules.
 ## Packaging and CI
 
 ### D-035: Paths and the launcher
-`SYSSTAT_LAUNCHER`, set by Homebrew's wrapper to its stable opt path, is the command launchd and "Open
+`SPIKE_LOG_LAUNCHER`, set by Homebrew's wrapper to its stable opt path, is the command launchd and "Open
 dashboard" run, so the LaunchAgent survives `brew upgrade` moving the versioned Cellar folder. A git
-checkout uses the `sysstat` launcher script, which resolves symlinks (such as `~/.local/bin/sysstat`) to find
+checkout uses the `spike-log` launcher script, which resolves symlinks (such as `~/.local/bin/spike-log`) to find
 the project. A source tree that was never installed reports version `0+unknown`.
 
 ### D-036: The Homebrew formula
@@ -315,3 +315,24 @@ user and root, gets a row for each, so hiding root's apps (`r`) removes only roo
 whole row the user's own processes are part of. A uid with no user name shows as `?`; the kernel &
 short-lived row has no owner (`—`), since it is not one user's processes. The root toggle is not saved:
 the dashboard opens showing everything, as before.
+
+### D-043: Renamed from SysStat to spike-log, with a one-time migration
+`sysstat` is taken: Homebrew's core repository has a `sysstat` formula (the Linux performance tools) and
+PyPI has a `sysstat` package, so the app could never be installed by that name. It is now spike-log:
+`spike-log` for the command, formula, distribution, folders and log file, `spike_log` for the Python
+package (a module name can't contain `-`), `com.spike-log.agent` for the LaunchAgent and `SPIKE_LOG_*`
+for the environment variables. The GitHub repository keeps its URL until its owner renames it.
+
+Existing installs keep working without a manual step. Every command except `daemon` (which launchd
+starts after the migration) runs `migrate.run()` first: it boots out and deletes the old
+`com.sysstat.agent` login item, waits up to 5 seconds for the old menu bar app to release its lock, moves
+`~/.config/sysstat`, `~/Library/Application Support/sysstat` and `~/Library/Logs/sysstat` to the new names
+(never over a folder that already exists), and turns start at login back on only if it was on. If the old
+app is still running (started by hand, not by launchd), the history stays where it is and the user is told
+to quit it, so a live database is never moved. It does nothing when any `SPIKE_LOG_*_DIR` override is set
+(tests, CI, the formula's test). `formula_renames.json` lets `brew upgrade` replace `sysstat` with
+`spike-log`, and `install.sh` removes the old `~/.local/bin/sysstat` link once its target is gone.
+`scripts/setup-release-bot.sh` also
+replaces the deploy key under its old title. Until the release job points the formula at v0.3.0, it still
+installs v0.2.0, which has no `spike-log` command, so this pull request must be released (it has the
+`release` label) and Homebrew users upgrade after that. Version 0.3.0 marks the rename. Old changelog sections keep the old name: they describe those releases.

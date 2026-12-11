@@ -1,4 +1,4 @@
-from sysstat import config
+from spike_log import config
 
 
 def test_defaults_round_trip(tmp_path):
@@ -42,12 +42,12 @@ def test_watcher_reloads(tmp_path):
 
 
 def test_launcher_override(monkeypatch):
-    from sysstat import paths
+    from spike_log import paths
 
-    monkeypatch.delenv("SYSSTAT_LAUNCHER", raising=False)
-    assert paths.launcher() == paths.project_dir() / "sysstat"
-    monkeypatch.setenv("SYSSTAT_LAUNCHER", "/opt/homebrew/opt/sysstat/bin/sysstat")
-    assert str(paths.launcher()) == "/opt/homebrew/opt/sysstat/bin/sysstat"
+    monkeypatch.delenv("SPIKE_LOG_LAUNCHER", raising=False)
+    assert paths.launcher() == paths.project_dir() / "spike-log"
+    monkeypatch.setenv("SPIKE_LOG_LAUNCHER", "/opt/homebrew/opt/spike-log/bin/spike-log")
+    assert str(paths.launcher()) == "/opt/homebrew/opt/spike-log/bin/spike-log"
 
 
 def test_out_of_range_values_keep_defaults(tmp_path):

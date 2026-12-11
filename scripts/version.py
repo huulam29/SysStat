@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read, choose and write SysStat's version (pyproject, uv.lock, changelog, formula)."""
+"""Read, choose and write spike-log's version (pyproject, uv.lock, changelog, formula)."""
 from __future__ import annotations
 
 import datetime as _dt
@@ -25,7 +25,7 @@ import changelog  # noqa: E402
 VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 PYPROJECT_RE = re.compile(r'^version = "([^"]+)"', re.M)
 FORMULA_RE = re.compile(r'^(  url "[^"]+", tag: ")v([^"]+)(")', re.M)
-LOCK_RE = re.compile(r'(\[\[package\]\]\nname = "sysstat"\nversion = ")([^"]+)(")')
+LOCK_RE = re.compile(r'(\[\[package\]\]\nname = "spike-log"\nversion = ")([^"]+)(")')
 REPO_URL = "https://github.com/huulam29/SysStat"
 
 
@@ -55,9 +55,9 @@ def current(root: Path = ROOT) -> str:
 
 
 def formula_tag(root: Path = ROOT) -> str:
-    m = FORMULA_RE.search((root / "Formula" / "sysstat.rb").read_text())
+    m = FORMULA_RE.search((root / "Formula" / "spike-log.rb").read_text())
     if not m:
-        raise SystemExit('Formula/sysstat.rb has no `url "...", tag: "vX.Y.Z"` line')
+        raise SystemExit('Formula/spike-log.rb has no `url "...", tag: "vX.Y.Z"` line')
     return m.group(2)
 
 
@@ -96,7 +96,7 @@ def bump(version: str, entry: str | None = None, date: str | None = None, root: 
     if lock.exists():
         new_lock, n = LOCK_RE.subn(rf"\g<1>{version}\g<3>", lock.read_text(), count=1)
         if n != 1:
-            raise SystemExit("uv.lock: could not find the sysstat package entry")
+            raise SystemExit("uv.lock: could not find the spike-log package entry")
         lock.write_text(new_lock)
         if shutil.which("uv"):
             subprocess.run(["uv", "lock", "--check", "--offline", "-q"], cwd=root, check=True)
@@ -105,10 +105,10 @@ def bump(version: str, entry: str | None = None, date: str | None = None, root: 
 
 def set_formula(version: str, root: Path = ROOT) -> None:
     parse(version)
-    p = root / "Formula" / "sysstat.rb"
+    p = root / "Formula" / "spike-log.rb"
     text, n = FORMULA_RE.subn(rf"\g<1>v{version}\g<3>", p.read_text(), count=1)
     if n != 1:
-        raise SystemExit('Formula/sysstat.rb has no `url "...", tag: "vX.Y.Z"` line')
+        raise SystemExit('Formula/spike-log.rb has no `url "...", tag: "vX.Y.Z"` line')
     p.write_text(text)
 
 

@@ -17,7 +17,7 @@ def repo(tmp_path):
     for name in ("pyproject.toml", "CHANGELOG.md", "uv.lock"):
         shutil.copy(ROOT / name, tmp_path / name)
     (tmp_path / "Formula").mkdir()
-    shutil.copy(ROOT / "Formula" / "sysstat.rb", tmp_path / "Formula" / "sysstat.rb")
+    shutil.copy(ROOT / "Formula" / "spike-log.rb", tmp_path / "Formula" / "spike-log.rb")
     return tmp_path
 
 
@@ -67,7 +67,7 @@ def test_bump_moves_entries_and_sets_every_file(repo):
     notes = version.bump(new, date="2027-01-02", root=repo)
     assert notes == "### Fixed\n\n- A bug."
     assert version.current(repo) == new
-    assert f'name = "sysstat"\nversion = "{new}"' in (repo / "uv.lock").read_text()
+    assert f'name = "spike-log"\nversion = "{new}"' in (repo / "uv.lock").read_text()
     text = (repo / "CHANGELOG.md").read_text()
     assert text.index("## [Unreleased]") < text.index(f"## [{new}] - 2027-01-02") < text.index(f"## [{old}]")
     assert version.formula_tag(repo) != new, "the formula moves only when a version is released"
@@ -85,5 +85,5 @@ def test_bump_without_entries_uses_the_pull_request_title(repo):
 def test_set_formula(repo):
     version.set_formula("0.9.1", repo)
     assert version.formula_tag(repo) == "0.9.1"
-    formula = (repo / "Formula" / "sysstat.rb").read_text()
+    formula = (repo / "Formula" / "spike-log.rb").read_text()
     assert 'url "https://github.com/huulam29/SysStat.git", tag: "v0.9.1"' in formula
