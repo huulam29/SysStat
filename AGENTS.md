@@ -83,7 +83,8 @@ every rule that is ignored. Formatting (`ruff format`) is not enforced.
 `.github/workflows/ci.yml`: tests on Intel macOS (fast to start), ruff, shellcheck and a dependency audit on every pull
 request; the Homebrew install check only when packaging files change (formula, `pyproject.toml`,
 `uv.lock`, the `sysstat` launcher, `paths.py`, the CLI entry points, the version scripts, the workflow),
-always on main, and weekly. Then, on main only, the version and release jobs. If you add a file the
+before every release, and weekly. Then, on main only, the version and release jobs; a plain merge never
+waits for the Homebrew check. If you add a file the
 installed app depends on in a new way, add it to the `changes` job's list. Homebrew jobs must stay on
 Apple Silicon: Homebrew has no prebuilt packages for Intel, so an install there compiles Rust and LLVM
 (30+ minutes). In tests, wait for the state you assert (`_until` in `tests/test_tui.py`), including

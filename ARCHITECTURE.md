@@ -118,7 +118,8 @@ Homebrew decisions (asked and confirmed):
     Concurrency group `main-version` runs one at a time; a waiting run that GitHub cancels loses
     nothing, because the next one covers its merges. If main moves during the push, it leaves the bump
     to the newer run.
-  - `release`: if the version on main has no tag, creates the annotated tag (notes = changelog section,
+  - `formula` (the Homebrew check): runs here only when releasing, on an Apple Silicon runner.
+  - `release`: once the Homebrew check passed, and if the version on main has no tag, creates the annotated tag (notes = changelog section,
     `--cleanup=whitespace` so `###` headings survive), the GitHub release, and the bot commit pointing
     the formula at the tag.
   - `released`: on a fresh Apple Silicon runner, `brew tap` + `brew install sysstat` from the repository
@@ -179,11 +180,14 @@ Pull request runs are cancelled by a newer push; runs on main never are, since o
 --frozen --no-dev`, the `bin/sysstat` wrapper) and runs the installed collector. That only breaks through
 packaging: the formula, `pyproject.toml`, `uv.lock`, the `sysstat` launcher, `paths.py` (the launcher
 path), the CLI entry points and the version scripts; ordinary code changes are covered by the tests. So on
-pull requests it runs only when one of those files changed (job `changes`). It always runs on main, before
-a merge gets its version, so nothing is versioned or released untested; weekly (Mondays), because
-Homebrew or a runner image can break the install with no commit here; and when the workflow is run by
-hand. Running it rarely matters because it runs on Apple Silicon, whose runner queue can be slow (see "CI
-runners").
+pull requests it runs only when one of those files changed (job `changes`). On main it runs only before a
+release: `version` decides to release, the Homebrew check runs on that commit, and `release` tags only if it
+passed, since a release is what users install. Plain merges don't run it, so getting a version never waits
+for it. It also runs weekly (Mondays), because Homebrew or a runner image can break the install with no
+commit here, and when the workflow is run by hand. Running it rarely matters because it needs an Apple
+Silicon runner, whose queue can stall for 15 minutes or more (see "CI runners"); when that happens on a
+pull request, the other checks still report, and merging doesn't wait for it (the repository's rules
+require a review, not checks).
 
 ## 4. The background process
 

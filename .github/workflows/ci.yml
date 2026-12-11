@@ -25,9 +25,11 @@ concurrency:
 jobs:
   changes:
     name: What changed
-    # On pull requests, whether anything the Homebrew install depends on changed. Code changes are
-    # covered by the tests; the install can only break through these files (or Homebrew itself,
-    # which the weekly run catches).
+    # Whether to run the Homebrew check (it needs an Apple Silicon runner, whose queue can stall):
+    #   pull request -> only if anything the Homebrew install depends on changed (code changes are
+    #                   covered by the tests; the install can only break through these files)
+    #   push to main -> no; a release runs it anyway (job `formula`)
+    #   weekly, or run by hand -> yes (Homebrew itself can break the install with no commit here)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -39,9 +41,11 @@ jobs:
       - name: Files that affect the Homebrew install
         id: diff
         run: |
-          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
-            echo "packaging=true" >> "$GITHUB_OUTPUT"; exit 0
-          fi
+          case "$GITHUB_EVENT_NAME" in
+            push) echo "packaging=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            pull_request) ;;
+            *) echo "packaging=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
           changed=$(git diff --name-only HEAD^1 HEAD)
           echo "$changed"
           if echo "$changed" | grep -qE '^(Formula/|pyproject\.toml$|uv\.lock$|sysstat$|src/sysstat/paths\.py$|src/sysstat/cli\.py$|src/sysstat/__init__\.py$|src/sysstat/__main__\.py$|scripts/version\.py$|scripts/changelog\.py$|\.github/workflows/ci\.yml$)'; then
@@ -115,10 +119,12 @@ jobs:
   formula:
     name: Homebrew formula
     # Installs the formula for real, built from this checkout (packed as a release would be).
-    # Pull requests: only when packaging files changed (job `changes`). Always on main (before a
-    # version is given), weekly, and when run by hand.
-    needs: changes
-    if: needs.changes.outputs.packaging == 'true'
+    # When: pull requests that change packaging files, weekly and by hand (job `changes`), and before
+    # every release (`version` decided to release; `release` waits for this). Not on plain merges, so
+    # versioning never waits for an Apple Silicon runner.
+    # !cancelled(): run even though `version` is skipped (pull requests, weekly runs).
+    needs: [changes, version]
+    if: ${{ !cancelled() && (needs.changes.outputs.packaging == 'true' || needs.version.outputs.release == 'true') }}
     # Apple Silicon, not Intel: Homebrew stopped providing bottles for Intel macOS (September 2026), so
     # there `brew install` compiles python, uv, rust and llvm from source (30+ minutes). On arm64 it
     # pours bottles: about 1.5 minutes. The arm64 queue can be slow; this job only runs when packaging
@@ -196,7 +202,7 @@ jobs:
     # deploy key the repository's ruleset lets through (scripts/setup-release-bot.sh).
     # It also decides whether to release: only if a merged pull request had the `release` label, or
     # this run was started by hand with "release" ticked.
-    needs: [test, lint, shell, audit, formula]
+    needs: [test, lint, shell, audit]
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -277,8 +283,9 @@ jobs:
     name: Release
     # Only when asked (see `version`): tag the version on main, publish the GitHub release with its
     # changelog section as notes, and point the Homebrew formula at the new tag (a bot commit).
-    needs: version
-    if: needs.version.outputs.release == 'true'
+    # Only once the Homebrew check passed on this commit: a release is what users install.
+    needs: [version, formula]
+    if: ${{ !cancelled() && needs.version.outputs.release == 'true' && needs.formula.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
