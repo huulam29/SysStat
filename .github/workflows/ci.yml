@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests (macOS)
+    # SysStat is macOS-only (psutil macOS internals, sysctl, AppKit), so tests run on macOS.
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: Install dependencies (from uv.lock)
+        run: uv sync --frozen
+      - name: Lint (pyflakes)
+        run: uv run pyflakes src tests
+      - name: Tests (pytest)
+        run: uv run pytest -q
+
+  shell:
+    name: Shell scripts
+    runs-on: ubuntu-latest  # has shellcheck preinstalled
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax and shellcheck
+        run: |
+          shopt -s nullglob
+          files=(sysstat install.sh uninstall.sh scripts/*.sh)
+          for f in "${files[@]}"; do bash -n "$f"; done
+          shellcheck --version | head -2
+          shellcheck "${files[@]}"
+
+  formula:
+    name: Homebrew formula
+    # Installs the formula for real, built from this checkout (packed as the release archive would be).
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Is there a formula?
+        id: formula
+        run: |
+          if [ -f Formula/sysstat.rb ]; then echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No Formula/sysstat.rb in this revision; skipping the Homebrew check."
+          fi
+      - name: brew style
+        if: steps.formula.outputs.present == 'true'
+        # The checksum is a placeholder until scripts/release.sh fills it in.
+        run: brew style --except-cops FormulaAudit/Checksum,FormulaAudit/ChecksumCase Formula/sysstat.rb
+      - name: Build a test tap from this checkout
+        if: steps.formula.outputs.present == 'true'
+        run: |
+          version=$(sed -nE 's/^version = "([^"]+)"/\1/p' pyproject.toml)
+          work="$RUNNER_TEMP/brew"
+          mkdir -p "$work/SysStat-$version"
+          git ls-files | tar cf - -T - | tar xf - -C "$work/SysStat-$version"
+          tar czf "$work/SysStat-$version.tar.gz" -C "$work" "SysStat-$version"
+          sha=$(shasum -a 256 "$work/SysStat-$version.tar.gz" | cut -d' ' -f1)
+          brew tap-new --no-git local/sysstat-ci
+          tap="$(brew --repository)/Library/Taps/local/homebrew-sysstat-ci"
+          sed -E -e "s|^  url \".*\"|  url \"file://$work/SysStat-$version.tar.gz\"|" \
+                 -e "s|^  sha256 \".*\"|  sha256 \"$sha\"|" Formula/sysstat.rb > "$tap/Formula/sysstat.rb"
+          grep -nE '^  (url|sha256)' "$tap/Formula/sysstat.rb"
+      - name: brew install
+        if: steps.formula.outputs.present == 'true'
+        run: brew install --build-from-source --verbose local/sysstat-ci/sysstat
+      - name: brew test
+        if: steps.formula.outputs.present == 'true'
+        run: brew test local/sysstat-ci/sysstat
+      - name: Installed command works
+        if: steps.formula.outputs.present == 'true'
+        run: |
+          sysstat --version
+          export SYSSTAT_CONFIG_DIR="$RUNNER_TEMP/c" SYSSTAT_DATA_DIR="$RUNNER_TEMP/d" SYSSTAT_LOG_DIR="$RUNNER_TEMP/l"
+          sysstat config
+          # The wrapper must point SysStat at the stable opt path (survives brew upgrade).
+          grep -q 'SYSSTAT_LAUNCHER=.*/opt/sysstat/bin/sysstat' "$(brew --prefix)/bin/sysstat"
+          # Run the collector briefly from the installed copy and check it writes history.
+          sysstat daemon --headless > "$RUNNER_TEMP/daemon.log" 2>&1 &
+          pid=$!
+          sleep 40
+          kill -TERM "$pid"; wait "$pid" || true
+          cat "$RUNNER_TEMP/daemon.log"
+          sqlite3 "$RUNNER_TEMP/d/history.db" "select count(*) from samples" | grep -qv '^0$'

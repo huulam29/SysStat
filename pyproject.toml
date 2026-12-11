@@ -15,7 +15,11 @@ dependencies = [
 sysstat-py = "sysstat.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-asyncio>=0.23"]
+dev = [
+    "pyflakes>=4.1.0",
+    "pytest>=8",
+    "pytest-asyncio>=0.23",
+]
 
 [build-system]
 requires = ["hatchling"]
