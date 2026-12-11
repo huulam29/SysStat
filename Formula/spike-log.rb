@@ -1,7 +1,7 @@
 class SpikeLog < Formula
   desc "System monitor for macOS: menu bar, threshold alerts, 7-day per-app history"
   homepage "https://github.com/huulam29/SysStat"
-  url "https://github.com/huulam29/SysStat.git", tag: "v0.2.0"
+  url "https://github.com/huulam29/SysStat.git", tag: "v0.3.0"
 
   depends_on "uv" => :build
   depends_on :macos
