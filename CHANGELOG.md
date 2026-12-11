@@ -11,6 +11,11 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
 
 ## [Unreleased]
 
+### Added
+
+- Live tab: an Owner column shows the user each app's processes run as (an app with processes
+  under two users gets a row for each), and `r` hides or shows the apps that run as root.
+
 ## [0.2.1] - 2026-12-11
 
 ### Added
@@ -25,8 +30,6 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
 - Each Quit and Force Quit is saved in the history and listed in the Alerts tab ("You: quit").
 - Live tab: the column the app table is sorted by is marked with ▼ in its header ("CPU % ▼" or
   "Memory ▼"); `s` switches it.
-- Live tab: an Owner column shows the user each app's processes run as (an app with processes
-  under two users gets a row for each), and `r` hides or shows the apps that run as root.
 
 - Lint rules (ruff, configured in `pyproject.toml`), checked by CI on every pull request: likely bugs,
   security checks, outdated syntax, import order and more. It replaces pyflakes.
