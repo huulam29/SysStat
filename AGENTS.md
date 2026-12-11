@@ -69,7 +69,8 @@ Keep them short: a reviewer should take them in at a glance. Use exactly these s
 - **Testing metrics**: measurable numbers (tests passed, time, CPU or memory before and after, run
   times) and which tests and checks were run, at most 10 bullets.
 
-Details beyond that belong in the commits, DECISIONS.md or ARCHITECTURE.md, not the description.
+Each bullet is a short phrase, no explanation ("Add a comment check to lint and CI", "Tests: 120
+passed"). Details belong in the commits, DECISIONS.md or ARCHITECTURE.md, not the description.
 
 ## Versions and releases (don't do CI's job)
 
