@@ -300,7 +300,7 @@ close it and switch tab.
 
 ### 6.1 Quitting apps
 
-**Kill app** (`k` on the Live table; `k` or the **Kill app** button on the app history screen that
+**Kill-it** (`k` on the Live table; `k` or the **Kill-it** button on the app history screen that
 Enter opens) opens a dialog. The button takes no keyboard focus, so a stray Enter cannot open it. Decisions (asked and discussed):
 - **Only on request, never automatic.** Killing on a threshold was rejected: high usage is often wanted
   work (builds, exports, indexing), and ending it loses data. SysStat observes; you decide.

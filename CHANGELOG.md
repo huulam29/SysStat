@@ -12,8 +12,8 @@ uses it as the tag's release notes, and starts a new empty Unreleased section.
 
 ### Added
 
-- Kill an app from the dashboard: press `k` ("Kill app") on an app in the Live tab, or use the
-  **Kill app** button (or `k`) on the app's history screen, which Enter opens.
+- Kill an app from the dashboard: press `k` ("Kill-it") on an app in the Live tab, or use the
+  **Kill-it** button (or `k`) on the app's history screen, which Enter opens.
   SysStat confirms first (Cancel is the default), asks the app to quit as ⌘Q does, and offers
   Force Quit only if it is still running 5 seconds later. It never quits anything on its own.
 - Apps that can't be quit are refused with the reason: the desktop and session (loginwindow,

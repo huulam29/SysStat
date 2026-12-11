@@ -37,7 +37,7 @@ def _buckets(series: list[tuple[float, float, int]], n: int):
 
 class AppHistoryScreen(Screen):
     BINDINGS = [Binding("escape", "app.pop_screen", "Back"), Binding("q", "app.pop_screen", "Back", show=False),
-                Binding("k", "kill_app", "Kill app")]
+                Binding("k", "kill_app", "Kill-it")]
 
     DEFAULT_CSS = """
     AppHistoryScreen { padding: 0 1; }
@@ -60,7 +60,7 @@ class AppHistoryScreen(Screen):
     def compose(self) -> ComposeResult:
         with Horizontal(id="ah-head"):
             yield Static(f"[b]{self.app_name}[/]  [dim]history of this app only. Esc to go back.[/]", id="ah-title")
-            kill = Button("Kill app", id="ah-kill", variant="error")
+            kill = Button("Kill-it", id="ah-kill", variant="error")
             kill.can_focus = False  # click it or press k; a stray Enter must not open the kill dialog
             yield kill
         with Horizontal(id="ah-bar"):

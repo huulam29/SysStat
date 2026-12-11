@@ -19,7 +19,7 @@ ROWS = 60
 
 
 class LiveView(Vertical):
-    BINDINGS = [Binding("s", "toggle_sort", "Sort CPU/Mem"), Binding("k", "kill_app", "Kill app")]
+    BINDINGS = [Binding("s", "toggle_sort", "Sort CPU/Mem"), Binding("k", "kill_app", "Kill-it")]
 
     DEFAULT_CSS = """
     LiveView { padding: 0 1; }

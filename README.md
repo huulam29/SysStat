@@ -47,8 +47,8 @@ not both: each puts its own `sysstat` on your PATH.
 | `sysstat config` | Print the config file path |
 | `sysstat cleanup` | Delete expired history and compact the database now (also runs daily on its own) |
 
-**Kill an app:** press **k** (Kill app) on an app in the Live table, or press Enter on it and use the
-**Kill app** button (or **k**) on its history screen. SysStat shows
+**Kill an app:** press **k** (Kill-it) on an app in the Live table, or press Enter on it and use the
+**Kill-it** button (or **k**) on its history screen. SysStat shows
 the processes it would end and waits for you to confirm (Cancel is the default). It asks the app to
 quit as ⌘Q does, so the app can ask to save; if it is still running after 5 seconds, you can choose
 **Force Quit**, which ends it at once and loses unsaved work. Desktop and system processes, SysStat

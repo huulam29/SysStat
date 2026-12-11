@@ -390,7 +390,7 @@ async def test_app_history_screen_has_a_kill_button(tmp_path, sleeper):
     from sysstat.tui.live import LiveView
     from sysstat.tui.quit_dialog import QuitDialog
 
-    assert any(b.description == "Kill app" for b in LiveView.BINDINGS)
+    assert any(b.description == "Kill-it" for b in LiveView.BINDINGS)
     proc = sleeper()
     app = SysStatApp(store=seeded_store(tmp_path))
     async with app.run_test(size=(160, 50)) as pilot:
@@ -398,7 +398,7 @@ async def test_app_history_screen_has_a_kill_button(tmp_path, sleeper):
         await _until(pilot, lambda: isinstance(app.screen, AppHistoryScreen) and app.screen.query("#ah-kill"))
         await pilot.pause()
         button = app.screen.query_one("#ah-kill")
-        assert str(button.label) == "Kill app" and not button.can_focus
+        assert str(button.label) == "Kill-it" and not button.can_focus
         await pilot.click("#ah-kill")
         await _until(pilot, lambda: isinstance(app.screen, QuitDialog) and app.screen.stage == "confirm")
         assert app.screen.app_name == sleeper.name and app.focused.id == "cancel"
