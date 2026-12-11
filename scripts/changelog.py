@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep CHANGELOG.md in step with releases. Used by scripts/release.sh.
+"""Keep CHANGELOG.md in step with releases. Used by scripts/bump-version.sh and by CI's release job.
 
   changelog.py check                       exit 1 if Unreleased has no entries
   changelog.py notes X.Y.Z                 print X.Y.Z's section (exit 1 if there is none), for a

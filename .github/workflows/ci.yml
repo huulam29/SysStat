@@ -4,39 +4,95 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "41 5 * * 1"  # Mondays: Homebrew or a runner image can break the install with no commit here
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Release the version on main: tag, GitHub release, Homebrew formula"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A new push to a pull request replaces its running checks. Runs on main are never cancelled:
+  # one of them may be releasing.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: What changed
+    # Whether to run the Homebrew check (it needs an Apple Silicon runner, whose queue can stall):
+    #   pull request -> only if anything the Homebrew install depends on changed (code changes are
+    #                   covered by the tests; the install can only break through these files)
+    #   push to main -> no; a release runs it anyway (job `formula`)
+    #   weekly, or run by hand -> yes (Homebrew itself can break the install with no commit here)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      packaging: ${{ steps.diff.outputs.packaging }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2  # a pull request's merge commit and the base branch's tip
+      - name: Files that affect the Homebrew install
+        id: diff
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            push) echo "packaging=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            pull_request) ;;
+            *) echo "packaging=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          changed=$(git diff --name-only HEAD^1 HEAD)
+          echo "$changed"
+          if echo "$changed" | grep -qE '^(Formula/|pyproject\.toml$|uv\.lock$|sysstat$|src/sysstat/paths\.py$|src/sysstat/cli\.py$|src/sysstat/__init__\.py$|src/sysstat/__main__\.py$|scripts/version\.py$|scripts/changelog\.py$|\.github/workflows/ci\.yml$)'; then
+            echo "packaging=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "packaging=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Nothing the Homebrew install depends on changed; skipping the Homebrew job."
+          fi
+
   test:
     name: Tests (macOS)
     # SysStat is macOS-only (psutil macOS internals, sysctl, AppKit), so tests run on macOS.
-    runs-on: macos-15  # pinned: macos-latest moves to new images, and its queue can stall during rollouts
+    # Intel: jobs waiting for GitHub's Apple Silicon runners were cancelled after 15 minutes ("not
+    # acquired by Runner ... even after multiple attempts"); Intel runners start within seconds.
+    # Apple Silicon is covered by the weekly apple-silicon.yml run, which never blocks a merge.
+    runs-on: macos-15-intel  # pinned: macos-latest moves to new images
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
       - name: Install dependencies (from uv.lock)
         run: uv sync --frozen
-      - name: Lint (pyflakes)
-        run: uv run pyflakes src tests
       - name: Tests (pytest)
         run: uv run pytest -q
+
+  lint:
+    name: Lint (ruff)
+    # The rules are in pyproject.toml ([tool.ruff]); ruff's version is the one pinned in uv.lock, so this
+    # matches `uv run ruff check` on a developer's Mac. Linux: ruff needs nothing from macOS.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - name: Install the dev tools only (the app's dependencies are macOS-only)
+        run: uv sync --frozen --only-group dev
+      - name: ruff check
+        run: uv run --no-sync ruff check --output-format=github src tests scripts
 
   shell:
     name: Shell scripts
     runs-on: ubuntu-latest  # has shellcheck preinstalled
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Syntax and shellcheck
         run: |
           shopt -s nullglob
@@ -53,7 +109,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
       - name: Export locked requirements
         run: uv export --frozen --format requirements-txt --no-emit-project -o "$RUNNER_TEMP/requirements.txt"
@@ -62,15 +118,25 @@ jobs:
 
   formula:
     name: Homebrew formula
-    # Installs the formula for real, built from this checkout (packed as the release archive would be).
-    runs-on: macos-15  # pinned: macos-latest moves to new images, and its queue can stall during rollouts
+    # Installs the formula for real, built from this checkout (packed as a release would be).
+    # When: pull requests that change packaging files, weekly and by hand (job `changes`), and before
+    # every release (`version` decided to release; `release` waits for this). Not on plain merges, so
+    # versioning never waits for an Apple Silicon runner.
+    # !cancelled(): run even though `version` is skipped (pull requests, weekly runs).
+    needs: [changes, version]
+    if: ${{ !cancelled() && (needs.changes.outputs.packaging == 'true' || needs.version.outputs.release == 'true') }}
+    # Apple Silicon, not Intel: Homebrew stopped providing bottles for Intel macOS (September 2026), so
+    # there `brew install` compiles python, uv, rust and llvm from source (30+ minutes). On arm64 it
+    # pours bottles: about 1.5 minutes. The arm64 queue can be slow; this job only runs when packaging
+    # changed, on main and weekly, so that wait is rare.
+    runs-on: macos-15
     timeout-minutes: 30
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
       HOMEBREW_NO_ANALYTICS: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Is there a formula?
         id: formula
         run: |
@@ -81,8 +147,14 @@ jobs:
           fi
       - name: brew style
         if: steps.formula.outputs.present == 'true'
-        # The checksum is a placeholder until scripts/release.sh fills it in.
-        run: brew style --except-cops FormulaAudit/Checksum,FormulaAudit/ChecksumCase Formula/sysstat.rb
+        run: brew style Formula/sysstat.rb
+      - name: Formula installs a released version
+        if: steps.formula.outputs.present == 'true'
+        # The formula names the last released tag; CI's release job moves it.
+        run: |
+          tag=$(python3 scripts/version.py formula-tag)
+          python3 scripts/changelog.py notes "$tag" > /dev/null \
+            || { echo "::error file=Formula/sysstat.rb::The formula installs v$tag, which has no CHANGELOG.md section."; exit 1; }
       - name: Build a test tap from this checkout
         if: steps.formula.outputs.present == 'true'
         run: |
@@ -94,8 +166,9 @@ jobs:
           sha=$(shasum -a 256 "$work/SysStat-$version.tar.gz" | cut -d' ' -f1)
           brew tap-new --no-git local/sysstat-ci
           tap="$(brew --repository)/Library/Taps/local/homebrew-sysstat-ci"
-          sed -E -e "s|^  url \".*\"|  url \"file://$work/SysStat-$version.tar.gz\"|" \
-                 -e "s|^  sha256 \".*\"|  sha256 \"$sha\"|" Formula/sysstat.rb > "$tap/Formula/sysstat.rb"
+          # The formula downloads the release's git tag; here it gets this checkout's files instead.
+          perl -pe "s|^  url .*|  url \"file://$work/SysStat-$version.tar.gz\"\n  sha256 \"$sha\"|" \
+            Formula/sysstat.rb > "$tap/Formula/sysstat.rb"
           grep -nE '^  (url|sha256)' "$tap/Formula/sysstat.rb"
       - name: brew install
         if: steps.formula.outputs.present == 'true'
@@ -118,3 +191,165 @@ jobs:
           kill -TERM "$pid"; wait "$pid" || true
           cat "$RUNNER_TEMP/daemon.log"
           sqlite3 "$RUNNER_TEMP/d/history.db" "select count(*) from samples" | grep -qv '^0$'
+
+  version:
+    name: Version
+    # After a merge to main, give it its version, without releasing it:
+    #   - the pull request didn't change the version -> the next patch version (0.2.0 -> 0.2.1)
+    #   - it did (scripts/bump-version.sh minor ...)  -> that version, unchanged
+    # The Unreleased changelog entries move into the version's section (the pull request's title
+    # becomes the entry if it listed none). The bot commits that to main with [skip ci], using the
+    # deploy key the repository's ruleset lets through (scripts/setup-release-bot.sh).
+    # It also decides whether to release: only if a merged pull request had the `release` label, or
+    # this run was started by hand with "release" ticked.
+    needs: [test, lint, shell, audit]
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read  # labels of the merged pull requests
+    concurrency:
+      # One bump at a time. GitHub keeps one waiting job per group and cancels older waiting ones;
+      # that loses nothing here, since a run versions everything merged since the bot's last commit.
+      group: main-version
+      cancel-in-progress: false
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
+      release: ${{ steps.bump.outputs.release }}
+    steps:
+      - name: Release bot key
+        env:
+          KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::Secret RELEASE_DEPLOY_KEY is missing, so CI can't write the version to main. Run scripts/setup-release-bot.sh once (README, 'Versions and releases'), then re-run this workflow."
+            exit 1
+          fi
+      - uses: actions/checkout@v5
+        with:
+          ref: main  # the latest main: another merge may have landed since this run started
+          fetch-depth: 0
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+      - name: Bump
+        id: bump
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.release }}
+        run: |
+          set -euo pipefail
+          # Merges since the bot's last commit on main (the bot's commits carry "Release-Bot: yes").
+          last=$(git log -1 --format=%H --grep '^Release-Bot: yes$')
+          if [ -n "$last" ]; then range="$last..HEAD"; base_ref="$last"; else range="HEAD~1..HEAD"; base_ref="HEAD~1"; fi
+          merges=$(git log --format=%H "$range")
+
+          release=false
+          if [ "$RELEASE_INPUT" = "true" ]; then release=true; fi
+          for sha in $merges; do
+            if gh api "repos/$GITHUB_REPOSITORY/commits/$sha/pulls" -q '.[].labels[].name' | grep -qx release; then
+              release=true
+            fi
+          done
+
+          if [ -z "$merges" ]; then
+            echo "::notice::Nothing merged since the last version commit."
+          else
+            base=$(git show "$base_ref:pyproject.toml" | sed -nE 's/^version = "([^"]+)"/\1/p')
+            plan=$(python3 scripts/version.py plan "$base")
+            if [ "$plan" = "none" ]; then
+              echo "::notice::The pull request set version $(python3 scripts/version.py current) itself; kept."
+            else
+              new=${plan#bump }
+              python3 scripts/version.py bump "$new" --entry "$(git log -1 --format=%s)" > /dev/null
+              git config user.name "sysstat-release-bot"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git commit -qam "Version $new [skip ci]" -m "Release-Bot: yes"
+              if git push -q origin HEAD:main; then
+                echo "::notice::Version $new (was $base)."
+              else
+                # main moved while bumping: the run for the newer merge includes these entries.
+                echo "::warning::main moved during the bump; the run for the newer commit gives it a version."
+                release=false
+              fi
+            fi
+          fi
+          echo "version=$(python3 scripts/version.py current)" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          if [ "$release" != "true" ]; then
+            echo "::notice::Not releasing: add the 'release' label to a pull request, or run this workflow with 'release' ticked."
+          fi
+
+  release:
+    name: Release
+    # Only when asked (see `version`): tag the version on main, publish the GitHub release with its
+    # changelog section as notes, and point the Homebrew formula at the new tag (a bot commit).
+    # Only once the Homebrew check passed on this commit: a release is what users install.
+    needs: [version, formula]
+    if: ${{ !cancelled() && needs.version.outputs.release == 'true' && needs.formula.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write  # create the GitHub release
+    outputs:
+      released: ${{ steps.publish.outputs.released }}
+      version: ${{ steps.publish.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0  # with tags
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+      - name: Tag, publish, update the formula
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(python3 scripts/version.py current)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "::notice::v$version is already released."
+            echo "released=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 scripts/changelog.py notes "$version" > "$RUNNER_TEMP/notes.md" \
+            || { echo "::error file=CHANGELOG.md::No ## [$version] section with entries."; exit 1; }
+          git config user.name "sysstat-release-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # --cleanup=whitespace: keep the notes' "### Added" headings (git strips '#' lines by default).
+          { echo "SysStat $version"; echo; cat "$RUNNER_TEMP/notes.md"; } \
+            | git tag -a --cleanup=whitespace "v$version" HEAD -F -
+          git push -q origin "refs/tags/v$version"
+          gh release create "v$version" --verify-tag --title "SysStat $version" --notes-file "$RUNNER_TEMP/notes.md"
+          python3 scripts/version.py set-formula "$version"
+          git commit -qam "Formula: sysstat $version [skip ci]" -m "Release-Bot: yes"
+          for attempt in 1 2 3; do  # a merge may land meanwhile; only the bot edits the formula's tag
+            if git push -q origin HEAD:main; then break; fi
+            if [ "$attempt" = 3 ]; then echo "::error::Could not push the formula update to main."; exit 1; fi
+            git pull -q --rebase origin main
+          done
+          echo "released=true" >> "$GITHUB_OUTPUT"
+          echo "::notice::Released v$version."
+
+  released:
+    name: brew install (released version)
+    # What users run, against the new tag: tap this repository and install from it.
+    needs: release
+    if: needs.release.outputs.released == 'true'
+    runs-on: macos-15  # Apple Silicon: see the formula job
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+      VERSION: ${{ needs.release.outputs.version }}
+    steps:
+      - name: brew tap and install
+        run: |
+          brew tap "$GITHUB_REPOSITORY_OWNER/sysstat" "https://github.com/$GITHUB_REPOSITORY"
+          brew install sysstat
+      - name: Installed version
+        run: |
+          sysstat --version
+          [ "$(sysstat --version)" = "sysstat $VERSION" ]
+          brew test sysstat

@@ -5,8 +5,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 [Semantic Versioning](https://semver.org/).
 
 Add entries under **Unreleased** as you make changes, grouped as Added, Changed, Deprecated, Removed,
-Fixed or Security. `scripts/release.sh X.Y.Z` turns that section into the version's section, dated,
-uses it as the tag's release notes, and starts a new empty Unreleased section.
+Fixed or Security. After each merge, CI moves Unreleased into the next version's section (the next
+patch version, unless the pull request chose one with `scripts/bump-version.sh`). Versions are released
+(tag, GitHub release, Homebrew) only when asked; see README.md, "Versions and releases".
 
 ## [Unreleased]
 
@@ -22,6 +23,31 @@ uses it as the tag's release notes, and starts a new empty Unreleased section.
 - Each Quit and Force Quit is saved in the history and listed in the Alerts tab ("You: quit").
 - Live tab: the column the app table is sorted by is marked with ▼ in its header ("CPU % ▼" or
   "Memory ▼"); `s` switches it.
+
+- Lint rules (ruff, configured in `pyproject.toml`), checked by CI on every pull request: likely bugs,
+  security checks, outdated syntax, import order and more. It replaces pyflakes.
+
+### Changed
+
+- Every merge to main gets a version: the next patch version, unless the pull request chose one with
+  `scripts/bump-version.sh minor` (or `major`, or an exact version). CI moves the Unreleased entries into
+  that version's section and commits it.
+- Releasing is separate and only on request: label the pull request `release`, or run the CI workflow
+  with "release" ticked. CI then tags the version, publishes the GitHub release, points the Homebrew
+  formula at it and checks `brew install`. `scripts/release.sh` is gone.
+- The Homebrew formula installs the released version's git tag, so it needs no checksum.
+- CI's Homebrew install check runs on pull requests only when packaging files change (formula,
+  `pyproject.toml`, `uv.lock`, launcher, entry points), before every release (which waits for it), weekly
+  and on demand. Plain merges no longer wait for it, so a slow Apple Silicon runner queue can't hold up
+  versioning.
+
+### Fixed
+
+- CI's tests no longer fail waiting for a runner: they run on Intel macOS, as GitHub's Apple Silicon
+  runners were short of capacity. Apple Silicon is tested weekly and on demand by a separate workflow.
+  The Homebrew install check stays on Apple Silicon, where Homebrew still has prebuilt packages (on
+  Intel it would compile Rust and LLVM). Runs on main are no longer cancelled by the next push.
+- Quit-dialog and Live tab tests no longer fail at random on slower machines.
 
 ## [0.2.0] - 2026-12-11
 

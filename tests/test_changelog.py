@@ -76,9 +76,24 @@ def test_repository_changelog_lists_versions_newest_first():
     assert versions, "CHANGELOG.md has no version sections"
     as_tuples = [tuple(map(int, v)) for v in versions]
     assert as_tuples == sorted(as_tuples, reverse=True)
-    assert text.index("## [Unreleased]") < text.index("## [%s.%s.%s]" % versions[0])
+    assert text.index("## [Unreleased]") < text.index("## [{}.{}.{}]".format(*versions[0]))
     # The newest version is the one the package declares.
     pyproject = (ROOT / "pyproject.toml").read_text()
     declared = re.search(r'^version = "([^"]+)"', pyproject, re.M).group(1)
-    assert declared == "%s.%s.%s" % versions[0]
-    assert all(changelog.section(text, "%s.%s.%s" % v) for v in versions)
+    assert declared == ".".join(versions[0])
+    assert all(changelog.section(text, ".".join(v)) for v in versions)
+
+
+def test_formula_installs_a_released_version():
+    """The formula names the last released tag; it moves only when CI releases a version."""
+    import re
+
+    version = re.search(r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text(), re.M).group(1)
+    formula = (ROOT / "Formula" / "sysstat.rb").read_text()
+    m = re.search(r'^  url "([^"]+)", tag: "v(\d+)\.(\d+)\.(\d+)"$', formula, re.M)
+    assert m, "the formula should download a git tag"
+    assert m.group(1) == "https://github.com/huulam29/SysStat.git"
+    released = tuple(map(int, m.group(2, 3, 4)))
+    assert released <= tuple(map(int, version.split(".")))
+    assert changelog.section((ROOT / "CHANGELOG.md").read_text(), ".".join(map(str, released)))
+    assert "sha256" not in formula  # a tag needs no checksum, so nothing to fill in after a release

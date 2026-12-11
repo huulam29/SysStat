@@ -26,7 +26,7 @@ class Status:
 
 
 def _launchctl(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["launchctl", *args], capture_output=True, text=True)
+    return subprocess.run(["launchctl", *args], capture_output=True, text=True, check=False)  # callers read returncode
 
 
 def _domain() -> str:
@@ -72,8 +72,8 @@ def _launchd_pid() -> int | None:
     res = _launchctl("print", _target())
     if res.returncode != 0:
         return None
-    for ln in res.stdout.splitlines():
-        ln = ln.strip()
+    for raw in res.stdout.splitlines():
+        ln = raw.strip()
         if ln.startswith("pid ="):
             try:
                 return int(ln.split("=", 1)[1])

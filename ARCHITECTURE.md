@@ -56,9 +56,12 @@ dev: `pytest`, `pytest-asyncio`. No database server, Docker, Node, root or Homeb
 
 ```
 Formula/sysstat.rb      Homebrew formula (this repo is its tap)
+AGENTS.md               instructions for AI agents working on SysStat (CLAUDE.md imports it)
 CHANGELOG.md            changes per version (Keep a Changelog); Unreleased until a release
-scripts/release.sh      tag a version and update the formula's URL + sha256
-scripts/changelog.py    moves Unreleased into the version's section during a release
+scripts/bump-version.sh choose a minor/major version in a pull request (else CI bumps the patch)
+scripts/version.py      the version: plan after a merge, bump (changelog, pyproject, uv.lock), formula tag
+scripts/setup-release-bot.sh  one-time: CI's deploy key, its ruleset bypass, the `release` label
+scripts/changelog.py    moves Unreleased into the version's section; prints a version's notes
 sysstat                 bash launcher (follows symlinks, runs .venv/bin/python -m sysstat)
 install.sh              uv sync, link ~/.local/bin/sysstat, create config, install LaunchAgent (--no-agent to skip)
 uninstall.sh            remove agent and link; --purge also deletes config, history, logs
@@ -101,8 +104,36 @@ Two ways to install, which should not be mixed (each puts its own `sysstat` on P
 Homebrew decisions (asked and confirmed):
 - **The formula lives in this repository** (`Formula/sysstat.rb`), so this repo is also the tap; no
   separate `homebrew-tap` repository to maintain.
-- **Tagged releases.** The formula pins GitHub's archive for a tag `vX.Y.Z` and its sha256.
-  `scripts/release.sh X.Y.Z` does the whole release; `brew upgrade` picks it up.
+- **Every merge gets a version; releases are asked for.** Decided with the user: a merge that doesn't
+  change the version gets the next patch version automatically; a pull request that wants a minor or
+  major version sets it itself (`scripts/bump-version.sh minor`) and is not bumped again. Releasing
+  (tag, GitHub release, formula) happens only for a pull request labelled `release`, or when the CI
+  workflow is run by hand with "release" ticked, so most merges don't ship.
+- **How CI does it** (`.github/workflows/ci.yml`, all after the checks pass, on main only):
+  - `version`: looks at everything merged since the bot's last commit (commits carrying the trailer
+    `Release-Bot: yes`). If the version is unchanged since then, `scripts/version.py bump` takes the next
+    patch version; if a pull request changed it, it is kept (its Unreleased entries are moved if it
+    skipped that). Commits `Version X.Y.Z [skip ci]` to main. Also decides whether to release: any
+    merged pull request in that range labelled `release`, or the run's `release` input.
+    Concurrency group `main-version` runs one at a time; a waiting run that GitHub cancels loses
+    nothing, because the next one covers its merges. If main moves during the push, it leaves the bump
+    to the newer run.
+  - `formula` (the Homebrew check): runs here only when releasing, on an Apple Silicon runner.
+  - `release`: once the Homebrew check passed, and if the version on main has no tag, creates the annotated tag (notes = changelog section,
+    `--cleanup=whitespace` so `###` headings survive), the GitHub release, and the bot commit pointing
+    the formula at the tag.
+  - `released`: on a fresh Apple Silicon runner, `brew tap` + `brew install sysstat` from the repository
+    and checks `sysstat --version`.
+- **The formula installs a git tag** (`url "….git", tag: "vX.Y.Z"`), the last *released* version, not
+  the version on main. It needs no sha256: the checksum of GitHub's archive can't be known before the
+  tag exists (the archive embeds the commit id), and a tag needs none. A test checks the formula names a
+  version that exists in the changelog and isn't newer than `pyproject.toml`.
+- **Writing to main from CI.** The repository's ruleset ("Main", all branches) blocks branch updates
+  and creation for everyone but admins and the owner, and requires reviewed pull requests; CI's
+  `GITHUB_TOKEN` can't bypass it. CI therefore pushes with a deploy key (secret `RELEASE_DEPLOY_KEY`),
+  and the ruleset lists deploy keys as a bypass actor. `scripts/setup-release-bot.sh` sets this up (and
+  rotates the key when re-run). The bot's commits only touch the changelog, `pyproject.toml`, `uv.lock`
+  and the formula's tag line. Tags are not covered by the ruleset.
 - **The repository is to be public** so Homebrew can download the archive without credentials.
   (Keeping it private and cloning via git with the keychain login was the alternative.) The visibility
   change is made by the owner on GitHub, not by tooling.
@@ -120,10 +151,43 @@ checkout has no `SYSSTAT_LAUNCHER` and uses the project's own launcher.
 
 `sysstat --version` reads the installed package version; the formula's test checks it.
 
-**Changelog.** `CHANGELOG.md` follows Keep a Changelog. Changes are added under Unreleased as they
-are made; `scripts/release.sh` refuses to release with an empty Unreleased, then moves those entries
-into a dated version section, uses them as the annotated tag's message, and updates the
-compare links.
+**Changelog.** `CHANGELOG.md` follows Keep a Changelog, newest version first. Every pull request adds
+its changes under Unreleased; the `version` job (or `scripts/bump-version.sh`) moves them into a dated
+version section and updates the compare links (`scripts/changelog.py`). Unreleased versions keep their
+sections; a release uses its version's section as the tag's message and the GitHub release's notes.
+
+**Lint.** Ruff, with its rules in `pyproject.toml` (`[tool.ruff]`), pinned in `uv.lock` like the other dev
+tools, so a developer's `uv run ruff check` and CI's agree. It runs in its own Linux job: it needs nothing
+from macOS, finishes in seconds, and installs only the dev group (the app's dependencies are macOS-only).
+The selected families catch bugs (pyflakes, bugbear, pylint errors and warnings, asyncio), security
+problems (bandit), outdated syntax for Python 3.11 and import order. Rules that fight the code's deliberate
+style are left out: imports inside functions (they keep start-up light), complexity scores and literal
+numbers in tests. A deliberate exception is a `# noqa: CODE (reason)` on its line. Formatting is not
+enforced.
+
+**CI runners.** The tests run on Intel (`macos-15-intel`) on every pull request: GitHub's arm64 macOS
+runners were short of capacity, and jobs waiting for one were cancelled after 15 minutes ("not acquired
+by Runner"); Intel runners start within seconds, and the tests need only uv and Python. Apple Silicon,
+the platform SysStat is built for, is tested by `apple-silicon.yml` every Monday and on demand, outside
+the checks a merge waits for. The Homebrew jobs are the exception and run on Apple Silicon (`macos-15`):
+Homebrew stopped providing bottles for Intel macOS in September 2026, so on Intel `brew install` compiles
+SysStat's dependencies (python, uv, and through them rust and llvm) from source, 30 minutes or more; on
+Apple Silicon it pours bottles in about 1.5 minutes. GitHub drops Intel macOS runners in 2027, when the
+tests move to Apple Silicon too.
+Pull request runs are cancelled by a newer push; runs on main never are, since one may be releasing.
+
+**When the Homebrew job runs.** It installs SysStat the way users get it (Homebrew's Python, `uv sync
+--frozen --no-dev`, the `bin/sysstat` wrapper) and runs the installed collector. That only breaks through
+packaging: the formula, `pyproject.toml`, `uv.lock`, the `sysstat` launcher, `paths.py` (the launcher
+path), the CLI entry points and the version scripts; ordinary code changes are covered by the tests. So on
+pull requests it runs only when one of those files changed (job `changes`). On main it runs only before a
+release: `version` decides to release, the Homebrew check runs on that commit, and `release` tags only if it
+passed, since a release is what users install. Plain merges don't run it, so getting a version never waits
+for it. It also runs weekly (Mondays), because Homebrew or a runner image can break the install with no
+commit here, and when the workflow is run by hand. Running it rarely matters because it needs an Apple
+Silicon runner, whose queue can stall for 15 minutes or more (see "CI runners"); when that happens on a
+pull request, the other checks still report, and merging doesn't wait for it (the repository's rules
+require a review, not checks).
 
 ## 4. The background process
 

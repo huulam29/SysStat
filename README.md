@@ -145,33 +145,66 @@ warning in `~/Library/Logs/sysstat/sysstat.log`.
 ## Development
 
 ```bash
-uv run pytest
+uv run pytest                        # tests
+uv run ruff check src tests scripts  # lint (--fix applies the safe fixes)
 ```
+
+CI runs both on every pull request and fails it on a test failure or any lint finding. The lint rules
+are in `pyproject.toml` under `[tool.ruff]`.
+
+AI agents (and people) working on SysStat: see [AGENTS.md](AGENTS.md) for the rules of the road.
 
 ### Changelog
 
 [CHANGELOG.md](CHANGELOG.md) lists every version, newest at the top, each with its date and what was
-Added, Changed or Fixed. Record each change under **Unreleased** in the same pull request as the change;
-releasing turns that section into the next version's. A pull request can also name its version itself:
-set `version` in `pyproject.toml` and write the `## [X.Y.Z] - date` section above the previous one
-(a test checks that the newest section matches `pyproject.toml` and that versions are newest first).
+Added, Changed or Fixed. Every pull request records its changes under **Unreleased**; CI moves them into
+the version's section after the merge (below).
 
 The version is shown by `sysstat --version` and `sysstat status`, in the dashboard's header, and at the
 bottom of the menu bar menu. `sysstat status` and the dashboard's Menu bar tab also show the version the
 menu bar app is running, and say so when it is older than the installed one (after an upgrade it keeps
 running until it is restarted).
 
-### Releasing a version (Homebrew)
+### Versions and releases
 
-On a clean, up-to-date `main`, with this release's changes listed under Unreleased:
+Every merge to `main` gets a version; only some are **released** (tagged, published on GitHub and
+installed by `brew upgrade`). CI does both. Nobody pushes to `main` by hand.
+
+**Version, after every merge** (CI job `version`):
+
+| The pull request... | Version after the merge |
+|---|---|
+| didn't change the version (the usual case) | next **patch**: 0.2.0 → 0.2.1 |
+| chose its own with `scripts/bump-version.sh minor` (or `major`, or `X.Y.Z`) | that version, not bumped again |
+
+The Unreleased changelog entries move into the new version's dated section; if the pull request listed
+none, its title becomes the entry. The release bot commits this to `main` as `Version X.Y.Z [skip ci]`.
+
+**Release, only when asked** (CI jobs `release` and `released`). Either:
+
+- add the **`release`** label to the pull request before merging it, or
+- run the workflow by hand: Actions › CI › Run workflow, branch `main`, tick **release**. This releases
+  the version currently on `main` (for example several patch versions' worth of merges at once).
+
+A release tags `vX.Y.Z`, publishes the GitHub release with the version's changelog section as its notes,
+points the Homebrew formula at the new tag (bot commit `Formula: sysstat X.Y.Z [skip ci]`), then checks
+that `brew tap` + `brew install sysstat` installs that version. Users get it with
+`brew update && brew upgrade sysstat`. Versions that aren't released stay in the changelog and are
+included in the next release's code. Releasing a version that is already tagged does nothing.
+
+To choose a minor or major version, on your branch, with the changes listed under Unreleased:
 
 ```bash
-scripts/release.sh 0.3.0
+scripts/bump-version.sh minor
 ```
 
-It moves the Unreleased entries into a dated `0.3.0` section of the changelog (or uses the `0.3.0`
-section if the pull request already wrote one), sets the version,
-runs the tests, tags `v0.3.0` with those entries as its notes, pushes, downloads GitHub's archive for the tag,
-writes its URL and sha256 into `Formula/sysstat.rb`, and pushes that. If the archive download fails
-(for example while the repository is private), the tag stays pushed; rerun the last part with
-`scripts/release.sh --formula-only 0.3.0`.
+**One-time setup** (done once per repository, by an admin): the repository's rules let only admins
+change any branch, so CI writes to `main` with its own deploy key, which the rules let through.
+
+```bash
+scripts/setup-release-bot.sh
+```
+
+It creates the deploy key "SysStat release bot (CI)" with write access, stores it as the Actions secret
+`RELEASE_DEPLOY_KEY`, adds deploy keys to the ruleset's bypass list and creates the `release` label.
+Until it has run, the `version` job fails with a message saying so; re-run it afterwards.

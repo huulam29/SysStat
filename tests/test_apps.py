@@ -2,7 +2,8 @@ from sysstat.apps import app_name
 
 
 def test_helper_grouped_under_outermost_bundle():
-    exe = "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/1/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer)"
+    exe = ("/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/1"
+           "/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer)")
     assert app_name(exe, "Google Chrome Helper (Renderer)") == "Google Chrome"
 
 

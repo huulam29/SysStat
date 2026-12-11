@@ -1,7 +1,6 @@
 import time
 
 from helpers import snap
-
 from sysstat import config
 from sysstat.store import Store
 from sysstat.tui.app import SysStatApp
@@ -240,19 +239,21 @@ async def test_live_selection_follows_the_app(tmp_path):
     from sysstat.tui.app_history import AppHistoryScreen
     from sysstat.tui.live import LiveView
 
-    snaps = iter([
-        snap(1, apps=[AppUsage("Alpha", 50.0, 100 * MB, 1), AppUsage("Beta", 10.0, 100 * MB, 1)]),
-        snap(2, apps=[AppUsage("Alpha", 5.0, 100 * MB, 1), AppUsage("Beta", 60.0, 100 * MB, 1)]),
-    ])
+    first = snap(1, apps=[AppUsage("Alpha", 50.0, 100 * MB, 1), AppUsage("Beta", 10.0, 100 * MB, 1)])
+    second = snap(2, apps=[AppUsage("Alpha", 5.0, 100 * MB, 1), AppUsage("Beta", 60.0, 100 * MB, 1)])
+    current = {"snap": first}
     app = SysStatApp(store=Store(tmp_path / "h.db"))
     async with app.run_test(size=(160, 50)) as pilot:
         lv = app.query_one(LiveView)
-        lv.collector.sample = lambda: next(snaps)
+        # The tab's own timers also sample (every 2 s, sooner on a slow machine), so the fake collector
+        # returns the current snapshot as often as it is asked.
+        lv.collector.sample = lambda: current["snap"]
         lv.refresh_data()
         table = app.query_one("#live-apps")
         table.focus()
         await pilot.pause()
         assert lv._shown[table.cursor_row][0] == "Alpha"
+        current["snap"] = second
         lv.refresh_data()  # Beta becomes the busiest
         await pilot.press("enter")
         await pilot.pause()
@@ -302,13 +303,18 @@ async def test_versions_are_shown_and_a_stale_menu_bar_app_is_flagged(tmp_path, 
         assert "Stop, then Start" not in str(app.query_one("#mb-status").render())
 
 
-async def _until(pilot, cond, timeout: float = 15.0) -> None:
-    deadline = time.monotonic() + timeout
+async def _until(pilot, cond, limit: float = 15.0) -> None:
+    deadline = time.monotonic() + limit
     while not cond():
         screen = pilot.app.screen
         assert time.monotonic() < deadline, (
             f"timed out on {screen!r}, stage={getattr(screen, 'stage', None)!r}")
         await pilot.pause(0.05)
+
+
+def _cancel_focused(app) -> bool:
+    """Textual moves focus on the next turn of the event loop, after the dialog has changed stage."""
+    return app.focused is not None and app.focused.id == "cancel"
 
 
 async def _press(pilot, selector: str) -> None:
@@ -328,8 +334,8 @@ async def test_quit_dialog_confirms_then_quits_and_records(tmp_path, sleeper):
     async with app.run_test(size=(160, 50)) as pilot:
         # Escape (and Cancel, which has the focus) leave it running.
         app.open_quit_dialog(sleeper.name, "CPU 0.0%")
-        await _until(pilot, lambda: isinstance(app.screen, QuitDialog) and app.screen.stage == "confirm")
-        assert app.focused.id == "cancel"
+        await _until(pilot, lambda: isinstance(app.screen, QuitDialog) and app.screen.stage == "confirm"
+                     and _cancel_focused(app))
         text = str(app.screen.query_one("#quit-text").render())
         assert str(proc.pid) in text and "SIGTERM" in text
         await pilot.press("escape")
@@ -363,8 +369,8 @@ async def test_quit_dialog_offers_force_quit(tmp_path, sleeper, monkeypatch):
         app.open_quit_dialog(sleeper.name)
         await _until(pilot, lambda: isinstance(app.screen, quit_dialog.QuitDialog) and app.screen.stage == "confirm")
         await _press(pilot, "#go")
-        await _until(pilot, lambda: getattr(app.screen, "stage", None) == "force")
-        assert app.focused.id == "cancel" and proc.poll() is None
+        await _until(pilot, lambda: getattr(app.screen, "stage", None) == "force" and _cancel_focused(app))
+        assert proc.poll() is None
         assert "Unsaved work will be lost" in str(app.screen.query_one("#quit-text").render())
         await _press(pilot, "#go")
         await _until(pilot, lambda: not isinstance(app.screen, quit_dialog.QuitDialog))
@@ -400,8 +406,9 @@ async def test_app_history_screen_has_a_kill_button(tmp_path, sleeper):
         button = app.screen.query_one("#ah-kill")
         assert str(button.label) == "Kill-it" and not button.can_focus
         await pilot.click("#ah-kill")
-        await _until(pilot, lambda: isinstance(app.screen, QuitDialog) and app.screen.stage == "confirm")
-        assert app.screen.app_name == sleeper.name and app.focused.id == "cancel"
+        await _until(pilot, lambda: isinstance(app.screen, QuitDialog) and app.screen.stage == "confirm"
+                     and _cancel_focused(app))
+        assert app.screen.app_name == sleeper.name
         await pilot.press("escape")
         await _until(pilot, lambda: isinstance(app.screen, AppHistoryScreen))
         await pilot.press("k")  # the key does the same

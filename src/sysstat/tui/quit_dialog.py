@@ -97,7 +97,7 @@ class QuitDialog(ModalScreen[str | None]):
     @work(thread=True, exclusive=True)
     def _quit(self) -> None:
         plan = self.plan
-        assert plan is not None
+        assert plan is not None  # noqa: S101 (Go is enabled only once a plan exists)
         pids = [p.pid for p in plan.own]
         try:
             desc = proccontrol.request_quit(plan)
@@ -127,7 +127,7 @@ class QuitDialog(ModalScreen[str | None]):
     @work(thread=True, exclusive=True)
     def _force(self) -> None:
         plan = self.plan
-        assert plan is not None
+        assert plan is not None  # noqa: S101 (Go is enabled only once a plan exists)
         targets = proccontrol.alive(plan)
         n = proccontrol.force_quit(plan)
         left = proccontrol.wait_gone(plan, 2.0)

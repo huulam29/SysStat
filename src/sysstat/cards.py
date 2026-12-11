@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Callable
+from collections.abc import Callable
 
 log = logging.getLogger(__name__)
 
@@ -56,7 +56,7 @@ def _target_class():
             def dismiss_(self, sender):
                 self.owner._close_panel_of(sender)
 
-            def openDashboard_(self, sender):
+            def openDashboard_(self, sender):  # noqa: N802 (Objective-C selector name)
                 self.owner._close_panel_of(sender)
                 try:
                     self.owner._open_dashboard()
@@ -123,7 +123,7 @@ class Cards:
         vis = screens[0].visibleFrame()  # the screen with the menu bar
         heights = [c["panel"].frame().size.height for c in self._cards]
         frames = stack_frames((vis.origin.x, vis.origin.y, vis.size.width, vis.size.height), heights)
-        for c, (x, y, w, h) in zip(self._cards, frames):
+        for c, (x, y, w, h) in zip(self._cards, frames, strict=True):
             c["panel"].setFrame_display_(((x, y), (w, h)), True)
 
     def _build(self, title: str, message: str, ts: float):

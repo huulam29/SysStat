@@ -1,7 +1,6 @@
 import sqlite3
 
 from helpers import snap
-
 from sysstat.store import Store
 
 
@@ -90,7 +89,6 @@ def test_old_database_without_self_table(tmp_path):
 
 def test_app_usage_records_active_apps_and_series(tmp_path):
     from helpers import GB
-
     from sysstat.collector import AppUsage
 
     st = Store(tmp_path / "h.db")

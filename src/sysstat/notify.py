@@ -13,7 +13,8 @@ def applescript_quote(s: str) -> str:
 
 
 def send(title: str, message: str, subtitle: str = "SysStat") -> None:
-    script = f"display notification {applescript_quote(message)} with title {applescript_quote(title)} subtitle {applescript_quote(subtitle)}"
+    script = (f"display notification {applescript_quote(message)} with title {applescript_quote(title)} "
+              f"subtitle {applescript_quote(subtitle)}")
     try:  # don't block the menu bar's main thread waiting for osascript
         subprocess.Popen(["osascript", "-e", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError as exc:

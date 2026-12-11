@@ -1,6 +1,7 @@
 """SQLite history store (WAL mode so the daemon writes while the TUI reads)."""
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import sqlite3
@@ -202,7 +203,8 @@ class Store:
             for table, col in (("samples", "ts"), ("disk_samples", "ts"), ("app_samples", "ts"),
                                ("app_usage", "ts"), ("self_samples", "ts"),
                                ("alerts", "ts"), ("spikes", "start_ts"), ("process_actions", "ts")):
-                self.db.execute(f"DELETE FROM {table} WHERE {col} < ?", (cutoff,))
+                # table and col come from the fixed list above, never from input
+                self.db.execute(f"DELETE FROM {table} WHERE {col} < ?", (cutoff,))  # noqa: S608
 
     # ---- reads --------------------------------------------------------------
     def samples(self, since: float) -> list[sqlite3.Row]:
@@ -226,11 +228,11 @@ class Store:
 
     def app_ranking(self, since: float, kind: str) -> list[sqlite3.Row]:
         """Per app: average and peak over ticks where it was in the top list, and how often it was there."""
-        order = "peak_cpu" if kind == "cpu" else "peak_rss"
+        order = "peak_cpu" if kind == "cpu" else "peak_rss"  # one of two fixed column names
         return self.db.execute(
             f"""SELECT app, COUNT(*) AS ticks, AVG(cpu) AS avg_cpu, MAX(cpu) AS peak_cpu,
                        AVG(rss) AS avg_rss, MAX(rss) AS peak_rss
-                FROM app_samples WHERE ts>=? AND kind=? GROUP BY app ORDER BY {order} DESC LIMIT 30""",
+                FROM app_samples WHERE ts>=? AND kind=? GROUP BY app ORDER BY {order} DESC LIMIT 30""",  # noqa: S608
             (since, kind),
         ).fetchall()
 
@@ -239,7 +241,8 @@ class Store:
             "SELECT * FROM spikes WHERE start_ts>=? ORDER BY start_ts DESC", (since,)
         ).fetchall()
         return [
-            Spike(r["id"], r["rule"], r["scope"], r["start_ts"], r["end_ts"], r["peak"], json.loads(r["top_apps"] or "[]"))
+            Spike(r["id"], r["rule"], r["scope"], r["start_ts"], r["end_ts"], r["peak"],
+                  json.loads(r["top_apps"] or "[]"))
             for r in rows
         ]
 
@@ -302,7 +305,8 @@ class Store:
             """SELECT * FROM spikes WHERE start_ts>=? AND (scope=? OR instr(top_apps, ?) > 0)
                ORDER BY start_ts DESC""", (since, app, needle)).fetchall()
         return [
-            Spike(r["id"], r["rule"], r["scope"], r["start_ts"], r["end_ts"], r["peak"], json.loads(r["top_apps"] or "[]"))
+            Spike(r["id"], r["rule"], r["scope"], r["start_ts"], r["end_ts"], r["peak"],
+                  json.loads(r["top_apps"] or "[]"))
             for r in rows
         ]
 
@@ -331,10 +335,8 @@ class Store:
             self.db.execute("VACUUM")
         except sqlite3.OperationalError:
             vacuumed = False
-        try:
+        with contextlib.suppress(sqlite3.OperationalError):
             self.db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        except sqlite3.OperationalError:
-            pass
         self.set_meta("last_cleanup", str(now))
         return {"before": before, "after": self._size(), "vacuumed": vacuumed}
 
