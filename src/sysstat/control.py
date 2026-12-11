@@ -95,7 +95,7 @@ def status() -> Status:
 
 def _spawn_detached() -> None:
     subprocess.Popen(
-        [str(paths.project_dir() / "sysstat"), "daemon", "--log-file"],
+        [str(paths.launcher()), "daemon", "--log-file"],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
@@ -144,7 +144,7 @@ def stop() -> tuple[bool, str]:
 def _write_plist() -> None:
     plist = {
         "Label": paths.AGENT_LABEL,
-        "ProgramArguments": [str(paths.project_dir() / "sysstat"), "daemon", "--log-file"],
+        "ProgramArguments": [str(paths.launcher()), "daemon", "--log-file"],
         "RunAtLoad": True,
         # Restart after a crash, but not after "Quit SysStat" or Stop (clean exit).
         "KeepAlive": {"SuccessfulExit": False},

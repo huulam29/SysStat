@@ -222,7 +222,7 @@ def _acquire_lock():
 
 
 def open_dashboard() -> None:
-    launcher = paths.project_dir() / "sysstat"
+    launcher = paths.launcher()
     cmd = f"{_sh_quote(str(launcher))} tui"
     script = f'tell application "Terminal"\n activate\n do script {notify.applescript_quote(cmd)}\nend tell'
     subprocess.Popen(["osascript", "-e", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

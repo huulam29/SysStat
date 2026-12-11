@@ -51,7 +51,10 @@ def cleanup() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from . import __version__
+
     ap = argparse.ArgumentParser(prog="sysstat", description="macOS system monitor")
+    ap.add_argument("--version", action="version", version=f"sysstat {__version__}")
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("tui", help="open the dashboard (default)")
     sub.add_parser("start", help="start the menu bar app if it is not running")
