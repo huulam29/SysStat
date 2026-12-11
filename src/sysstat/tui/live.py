@@ -19,10 +19,12 @@ HISTORY = 150  # 5 minutes at 2s
 ROWS = 60
 SORT_MARK = " ▼"  # on the column the table is sorted by (highest first)
 SORT_COLUMNS = {"cpu": "CPU %", "mem": "Memory"}
+ROOT = "root"
 
 
 class LiveView(Vertical):
-    BINDINGS = [Binding("s", "toggle_sort", "Sort CPU/Mem"), Binding("k", "kill_app", "Kill-it")]
+    BINDINGS = [Binding("s", "toggle_sort", "Sort CPU/Mem"), Binding("k", "kill_app", "Kill-it"),
+                Binding("r", "toggle_root", "Root apps on/off")]
 
     DEFAULT_CSS = """
     LiveView { padding: 0 1; }
@@ -41,6 +43,7 @@ class LiveView(Vertical):
         self.cpu_hist: deque[float] = deque(maxlen=HISTORY)
         self.mem_hist: deque[float] = deque(maxlen=HISTORY)
         self.sort_by = "cpu"
+        self.show_root = True  # list processes that run as root
         self._shown: list[tuple[str, ...]] = []
         self._texts: dict[str, str] = {}  # cell text currently in each table row
 
@@ -57,6 +60,7 @@ class LiveView(Vertical):
     def on_mount(self) -> None:
         table = self.query_one("#live-apps", DataTable)
         table.add_column("App", key="app", width=40)
+        table.add_column("Owner", key="owner", width=16)
         # Added with the sort mark so each column is wide enough for it; _show_sort sets the labels.
         table.add_column(SORT_COLUMNS["cpu"] + SORT_MARK, key="cpu")
         table.add_column(SORT_COLUMNS["mem"] + SORT_MARK, key="mem")
@@ -75,6 +79,10 @@ class LiveView(Vertical):
     def action_toggle_sort(self) -> None:
         self.sort_by = "mem" if self.sort_by == "cpu" else "cpu"
         self._show_sort()
+        self.refresh_data()
+
+    def action_toggle_root(self) -> None:
+        self.show_root = not self.show_root
         self.refresh_data()
 
     def _show_sort(self) -> None:
@@ -111,7 +119,7 @@ class LiveView(Vertical):
     def action_kill_app(self) -> None:
         table = self.query_one("#live-apps", DataTable)
         if 0 <= table.cursor_row < len(self._shown):
-            name, cpu, mem, _procs = self._shown[table.cursor_row]
+            name, _owner, cpu, mem, _procs = self._shown[table.cursor_row]
             self.app.open_quit_dialog(name, f"CPU {cpu}%  ·  memory {mem}")
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
@@ -129,10 +137,12 @@ class LiveView(Vertical):
         which was most of the dashboard's CPU use."""
         table = self.query_one("#live-apps", DataTable)
         # The user's selected app, so the cursor can follow it when the ranking changes.
-        follow = (self._shown[table.cursor_row][0]
+        follow = (self._shown[table.cursor_row][:2]
                   if table.has_focus and 0 <= table.cursor_row < len(self._shown) else None)
-        apps = s.top_cpu(ROWS) if self.sort_by == "cpu" else s.top_mem(ROWS)
-        rows = [(a.name, f"{a.cpu:.1f}", fmt_bytes(a.rss), str(a.procs)) for a in apps]
+        apps = [a for a in s.by_owner if self.show_root or a.owner != ROOT]
+        apps.sort(key=(lambda a: a.cpu) if self.sort_by == "cpu" else (lambda a: a.rss), reverse=True)
+        rows = [(a.name, a.owner or "—", f"{a.cpu:.1f}", fmt_bytes(a.rss), str(a.procs))
+                for a in apps[:ROWS]]
         while table.row_count < len(rows):
             table.add_row(*rows[table.row_count])
             self._shown.append(rows[len(self._shown)])
@@ -148,11 +158,13 @@ class LiveView(Vertical):
                     table.update_cell_at(Coordinate(i, col), new_v)
             self._shown[i] = row
         cur = table.cursor_row
-        if follow is not None and not (0 <= cur < len(self._shown) and self._shown[cur][0] == follow):
-            idx = next((i for i, r in enumerate(self._shown) if r[0] == follow), None)
+        if follow is not None and not (0 <= cur < len(self._shown) and self._shown[cur][:2] == follow):
+            idx = next((i for i, r in enumerate(self._shown) if r[:2] == follow), None)
             if idx is not None:
                 table.move_cursor(row=idx, animate=False)
-        title = (f"Apps by {'CPU' if self.sort_by == 'cpu' else 'memory'} "
-                 "(s: sort by CPU/memory, Enter: history of the selected app, k: kill it)")
+        root = "" if self.show_root else ", root hidden"
+        title = (f"Apps by {'CPU' if self.sort_by == 'cpu' else 'memory'}{root} "
+                 "(s: sort by CPU/memory, r: root apps on/off, Enter: history of the selected app, "
+                 "k: kill it)")
         if table.border_title != title:
             table.border_title = title
