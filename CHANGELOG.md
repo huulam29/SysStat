@@ -11,6 +11,12 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-11
+
+### Changed
+
+- Live tab: Owner column, and r to hide or show root's apps (#9)
+
 ## [0.2.2] - 2026-12-11
 
 ### Added
@@ -134,7 +140,8 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
 - CI: tests and lint on macOS, shell script checks, dependency vulnerability audit, and a full
   Homebrew install check; Dependabot updates.
 
-[Unreleased]: https://github.com/huulam29/SysStat/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/huulam29/SysStat/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/huulam29/SysStat/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/huulam29/SysStat/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/huulam29/SysStat/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/huulam29/SysStat/compare/v0.1.0...v0.2.0
