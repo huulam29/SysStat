@@ -162,6 +162,16 @@ SysStat is built for, is tested by `apple-silicon.yml` every Monday and on deman
 merge waits for.
 Pull request runs are cancelled by a newer push; runs on main never are, since one may be releasing.
 
+**When the Homebrew job runs.** It installs SysStat the way users get it (Homebrew's Python, `uv sync
+--frozen --no-dev`, the `bin/sysstat` wrapper) and runs the installed collector. That only breaks through
+packaging: the formula, `pyproject.toml`, `uv.lock`, the `sysstat` launcher, `paths.py` (the launcher
+path), the CLI entry points and the version scripts; ordinary code changes are covered by the tests. So on
+pull requests it runs only when one of those files changed (job `changes`). It always runs on main, before
+a merge gets its version, so nothing is versioned or released untested; weekly (Mondays), because
+Homebrew or a runner image can break the install with no commit here; and when the workflow is run by
+hand. It takes about 1.5 minutes once a runner picks it up; the 15-minute waits seen earlier were the
+Apple Silicon runner queue.
+
 ## 4. The background process
 
 ### 4.1 One process for collector, alerts and menu bar

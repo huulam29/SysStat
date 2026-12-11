@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "41 5 * * 1"  # Mondays: Homebrew or a runner image can break the install with no commit here
   workflow_dispatch:
     inputs:
       release:
@@ -21,6 +23,34 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: What changed
+    # On pull requests, whether anything the Homebrew install depends on changed. Code changes are
+    # covered by the tests; the install can only break through these files (or Homebrew itself,
+    # which the weekly run catches).
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      packaging: ${{ steps.diff.outputs.packaging }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2  # a pull request's merge commit and the base branch's tip
+      - name: Files that affect the Homebrew install
+        id: diff
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            echo "packaging=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          changed=$(git diff --name-only HEAD^1 HEAD)
+          echo "$changed"
+          if echo "$changed" | grep -qE '^(Formula/|pyproject\.toml$|uv\.lock$|sysstat$|src/sysstat/paths\.py$|src/sysstat/cli\.py$|src/sysstat/__init__\.py$|src/sysstat/__main__\.py$|scripts/version\.py$|scripts/changelog\.py$|\.github/workflows/ci\.yml$)'; then
+            echo "packaging=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "packaging=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Nothing the Homebrew install depends on changed; skipping the Homebrew job."
+          fi
+
   test:
     name: Tests (macOS)
     # SysStat is macOS-only (psutil macOS internals, sysctl, AppKit), so tests run on macOS.
@@ -73,6 +103,10 @@ jobs:
   formula:
     name: Homebrew formula
     # Installs the formula for real, built from this checkout (packed as a release would be).
+    # Pull requests: only when packaging files changed (job `changes`). Always on main (before a
+    # version is given), weekly, and when run by hand.
+    needs: changes
+    if: needs.changes.outputs.packaging == 'true'
     # Intel runner: GitHub's Apple Silicon (arm64) runners are short of capacity, and jobs waiting for
     # one were cancelled after 15 minutes ("not acquired by Runner ... even after multiple attempts").
     # The formula is architecture-independent (Python + uv), so Intel checks it just as well.
@@ -150,7 +184,7 @@ jobs:
     # It also decides whether to release: only if a merged pull request had the `release` label, or
     # this run was started by hand with "release" ticked.
     needs: [test, shell, audit, formula]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

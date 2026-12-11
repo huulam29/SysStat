@@ -33,6 +33,9 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
   with "release" ticked. CI then tags the version, publishes the GitHub release, points the Homebrew
   formula at it and checks `brew install`. `scripts/release.sh` is gone.
 - The Homebrew formula installs the released version's git tag, so it needs no checksum.
+- CI's Homebrew install check runs on pull requests only when packaging files change (formula,
+  `pyproject.toml`, `uv.lock`, launcher, entry points); it still runs on every merge to main, weekly and
+  on demand.
 
 ### Fixed
 

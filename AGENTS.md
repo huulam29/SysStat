@@ -66,7 +66,10 @@ running menu bar app. To try the daemon by hand, set `SYSSTAT_CONFIG_DIR`, `SYSS
 
 ## CI
 
-`.github/workflows/ci.yml`: tests and the Homebrew formula on Intel macOS runners, shellcheck, a
-dependency audit; then, on main only, the version and release jobs. `apple-silicon.yml` runs the tests
+`.github/workflows/ci.yml`: tests on Intel macOS, shellcheck and a dependency audit on every pull
+request; the Homebrew install check only when packaging files change (formula, `pyproject.toml`,
+`uv.lock`, the `sysstat` launcher, `paths.py`, the CLI entry points, the version scripts, the workflow),
+always on main, and weekly. Then, on main only, the version and release jobs. If you add a file the
+installed app depends on in a new way, add it to the `changes` job's list. `apple-silicon.yml` runs the tests
 on Apple Silicon weekly. A red CI that is "not acquired by Runner" or "higher priority waiting request"
 is a runner problem, not a test failure: re-run it.
