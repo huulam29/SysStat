@@ -7,7 +7,7 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal
 from textual.screen import Screen
-from textual.widgets import DataTable, Footer, Select, Static
+from textual.widgets import Button, DataTable, Footer, Select, Static
 from textual_plotext import PlotextPlot
 
 from ..alerts import RULE_LABELS
@@ -36,11 +36,14 @@ def _buckets(series: list[tuple[float, float, int]], n: int):
 
 
 class AppHistoryScreen(Screen):
-    BINDINGS = [Binding("escape", "app.pop_screen", "Back"), Binding("q", "app.pop_screen", "Back", show=False)]
+    BINDINGS = [Binding("escape", "app.pop_screen", "Back"), Binding("q", "app.pop_screen", "Back", show=False),
+                Binding("k", "kill_app", "Kill-it")]
 
     DEFAULT_CSS = """
     AppHistoryScreen { padding: 0 1; }
-    #ah-title { height: auto; padding: 1 1 0 1; }
+    #ah-head { height: auto; }
+    #ah-title { width: 1fr; height: auto; padding: 1 1 0 1; }
+    #ah-kill { margin: 1 1 0 0; min-width: 14; }
     #ah-bar { height: auto; }
     #ah-range { width: 24; }
     #ah-summary { width: 1fr; padding: 0 2; height: auto; }
@@ -55,13 +58,25 @@ class AppHistoryScreen(Screen):
         self.range = range_sec if range_sec in {r for _, r in RANGES} else 86400
 
     def compose(self) -> ComposeResult:
-        yield Static(f"[b]{self.app_name}[/]  [dim]history of this app only. Esc to go back.[/]", id="ah-title")
+        with Horizontal(id="ah-head"):
+            yield Static(f"[b]{self.app_name}[/]  [dim]history of this app only. Esc to go back.[/]", id="ah-title")
+            kill = Button("Kill-it", id="ah-kill", variant="error")
+            kill.can_focus = False  # click it or press k; a stray Enter must not open the kill dialog
+            yield kill
         with Horizontal(id="ah-bar"):
             yield Select(RANGES, value=self.range, allow_blank=False, id="ah-range")
             yield Static(id="ah-summary")
         yield PlotextPlot(id="ah-chart")
         yield DataTable(id="ah-spikes", cursor_type="row", zebra_stripes=True)
         yield Footer()
+
+    def action_kill_app(self) -> None:
+        self.app.open_quit_dialog(self.app_name)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "ah-kill":
+            event.stop()
+            self.action_kill_app()
 
     def on_mount(self) -> None:
         self.query_one("#ah-spikes", DataTable).add_columns(

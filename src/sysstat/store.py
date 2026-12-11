@@ -12,7 +12,7 @@ from . import paths
 from .collector import Snapshot
 
 log = logging.getLogger(__name__)
-SCHEMA_VERSION = 1  # PRAGMA user_version; bump with a migration in _migrate() when tables change
+SCHEMA_VERSION = 2  # PRAGMA user_version; bump with a migration in _migrate() when tables change
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS samples(
@@ -38,6 +38,14 @@ CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS self_samples(
     ts REAL PRIMARY KEY, cpu REAL, rss INTEGER, total_cpu REAL, total_rss INTEGER);
 """
+# Quit / Force Quit requests made from the dashboard. Also created by record_process_action(), since
+# the dashboard may write it before the daemon has upgraded the database.
+PROCESS_ACTIONS = """
+CREATE TABLE IF NOT EXISTS process_actions(
+    id INTEGER PRIMARY KEY, ts REAL, app TEXT, action TEXT, pids TEXT, result TEXT);
+CREATE INDEX IF NOT EXISTS process_actions_ts ON process_actions(ts);
+"""
+SCHEMA += PROCESS_ACTIONS
 
 
 @dataclass
@@ -116,6 +124,7 @@ class Store:
         version = self.db.execute("PRAGMA user_version").fetchone()[0]
         if version < SCHEMA_VERSION:
             # 0 -> 1: tables as in SCHEMA (all created above with IF NOT EXISTS); nothing to convert.
+            # 1 -> 2: process_actions added (also created above); nothing to convert.
             self.db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
     def _quarantine(self, exc: Exception) -> None:
@@ -192,7 +201,7 @@ class Store:
         with self.db:
             for table, col in (("samples", "ts"), ("disk_samples", "ts"), ("app_samples", "ts"),
                                ("app_usage", "ts"), ("self_samples", "ts"),
-                               ("alerts", "ts"), ("spikes", "start_ts")):
+                               ("alerts", "ts"), ("spikes", "start_ts"), ("process_actions", "ts")):
                 self.db.execute(f"DELETE FROM {table} WHERE {col} < ?", (cutoff,))
 
     # ---- reads --------------------------------------------------------------
@@ -238,6 +247,14 @@ class Store:
         return self.db.execute(
             "SELECT * FROM alerts WHERE ts>=? ORDER BY ts DESC LIMIT ?", (since, limit)
         ).fetchall()
+
+    def process_actions(self, since: float, limit: int = 500) -> list[sqlite3.Row]:
+        try:
+            return self.db.execute(
+                "SELECT * FROM process_actions WHERE ts>=? ORDER BY ts DESC LIMIT ?", (since, limit)
+            ).fetchall()
+        except sqlite3.OperationalError:  # read-only view of a database from before schema 2
+            return []
 
     def self_series(self, since: float) -> list[sqlite3.Row]:
         try:
@@ -332,3 +349,17 @@ class Store:
     def latest_sample_ts(self) -> float | None:
         row = self.db.execute("SELECT MAX(ts) AS t FROM samples").fetchone()
         return row["t"] if row else None
+
+
+def record_process_action(path: Path, app: str, action: str, pids: list[int], result: str,
+                          ts: float | None = None) -> None:
+    """Record a Quit / Force Quit from the dashboard, whose own connection is read-only. A short write
+    connection; WAL lets it run alongside the daemon's writes."""
+    db = sqlite3.connect(path, timeout=5)
+    try:
+        with db:
+            db.executescript(PROCESS_ACTIONS)
+            db.execute("INSERT INTO process_actions(ts, app, action, pids, result) VALUES(?,?,?,?,?)",
+                       (ts or time.time(), app, action, json.dumps(pids), result))
+    finally:
+        db.close()

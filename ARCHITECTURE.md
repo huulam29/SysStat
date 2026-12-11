@@ -77,11 +77,13 @@ src/sysstat/
   daemon.py             Monitor (everything but UI), menu bar app, headless loop, priority, signals
   control.py            start / stop / status of the menu bar app, start-at-login on/off
   selfusage.py          CPU/memory of one process over a sliding window
+  proccontrol.py        Quit / Force Quit an app on request: process lookup, protections, signals
   tui/app.py            Textual App, tabs, key bindings, opens the app-history screen
   tui/live.py           Live tab
   tui/history.py        History tab (chart, Details, Spikes, rankings, SysStat itself)
   tui/app_history.py    one app's history (full screen)
-  tui/alerts_view.py    Alerts tab
+  tui/alerts_view.py    Alerts tab (alerts and quits)
+  tui/quit_dialog.py    confirm-then-quit dialog (key k)
   tui/settings.py       Settings tab
   tui/menubar.py        Menu bar tab (purpose, status, controls, SysStat's own usage)
 tests/                  pytest suite (unit + Textual pilot tests); never touches real config/history
@@ -240,8 +242,9 @@ and reloads its fields when the file was edited by hand.
 
 ## 5. Data model (SQLite)
 
-File: `~/Library/Application Support/sysstat/history.db`, WAL mode. The daemon is the only writer; the
-dashboard opens it read-only (`mode=ro`).
+File: `~/Library/Application Support/sysstat/history.db`, WAL mode. The daemon is the main writer; the
+dashboard opens it read-only (`mode=ro`) and writes only one row per Quit / Force Quit, through a
+short separate connection (`record_process_action`).
 
 | Table | One row per | Contents |
 |---|---|---|
@@ -252,6 +255,7 @@ dashboard opens it read-only (`mode=ro`).
 | `spikes` | spike | rule, scope, start_ts, end_ts, peak, top_apps (JSON) |
 | `alerts` | notification sent | ts, rule, scope, value, threshold, message |
 | `self_samples` | tick | SysStat's own cpu/rss, and all SysStat processes together (total_cpu/total_rss) |
+| `process_actions` | Quit / Force Quit from the dashboard | ts, app, action (`quit` / `force quit`), pids (JSON), result |
 | `meta` | key | e.g. `last_cleanup` |
 
 Decisions:
@@ -262,7 +266,7 @@ Decisions:
   the development Mac, ≈ 9 MB per week. Recording every app (~290 per row, ≈ 250 MB per week) was
   rejected. Below both limits an app reads as idle (0); the UI says that this also covers "not running".
   Both limits are configurable (`sampling.app_min_cpu`, `sampling.app_min_mem_mb`).
-- **Schema version** in `PRAGMA user_version` (now 1); a change to existing tables bumps it and adds a
+- **Schema version** in `PRAGMA user_version` (now 2: `process_actions` added); a change to existing tables bumps it and adds a
   step to `Store._migrate()`.
 - **Damaged database:** the daemon runs `PRAGMA quick_check` when it opens the file; if the file is
   damaged it is renamed `history.db.damaged-<time>` and a new one started (logged), instead of a crash
@@ -285,7 +289,7 @@ Tabs (keys `1`–`5`, `q` quits):
 |---|---|---|
 | **Live** | CPU/memory gauges and 5-minute sparklines, disks, all apps sortable by CPU/memory (`s`) | Its own `Collector`, every 2 s |
 | **History** | Range 1h/24h/7d; CPU+memory chart with a time cursor (←/→, shift ×10); **Details** panel (top right) with the top apps at the cursor or the selected spike; full-width tabs: Spikes, App ranking (CPU), App ranking (memory), SysStat itself | SQLite |
-| **Alerts** | Every notification in the last 7 days | SQLite |
+| **Alerts** | Every notification in the last 7 days, and every Quit / Force Quit you made ("You: quit") | SQLite |
 | **Settings** | All rules (enabled, threshold, duration, cooldown), notifications, pressure alert, intervals, retention, top N, app-history limits; validated before saving | config.toml |
 | **Menu bar** | What the menu bar app does, what is lost when it is not running, live status, Start/Stop, start-at-login switch, SysStat's own resource use (live and last 7 days) | control.py, psutil, SQLite |
 
@@ -293,6 +297,29 @@ Tabs (keys `1`–`5`, `q` quits):
 that app's history: range 1h / 6h / 24h / 3d / 7d, CPU and memory chart, averages and peaks with times,
 share of time active, and every spike it caused or was among the top apps for. Esc goes back; tab keys
 close it and switch tab.
+
+### 6.1 Quitting apps
+
+**Kill-it** (`k` on the Live table; `k` or the **Kill-it** button on the app history screen that
+Enter opens) opens a dialog. The button takes no keyboard focus, so a stray Enter cannot open it. Decisions (asked and discussed):
+- **Only on request, never automatic.** Killing on a threshold was rejected: high usage is often wanted
+  work (builds, exports, indexing), and ending it loses data. SysStat observes; you decide.
+- **Confirm first, Cancel focused.** The dialog lists the processes it would end (pid and command).
+- **Graceful first.** An app bundle's main process (`Foo.app/Contents/MacOS/…`) is asked to quit through
+  `NSRunningApplication.terminate()`, as ⌘Q: the app may ask to save, and closes its own helpers. Other
+  processes get SIGTERM. After 5 s, anything still running is offered **Force Quit** (SIGKILL), again
+  with Cancel focused and a warning that unsaved work is lost.
+- **Whole app, not single helpers.** The dialog acts on the app as SysStat groups it; killing one
+  helper only crashes a tab or renderer.
+- **Own processes only; no admin rights.** Other users' (system) processes are left alone, and an app
+  made only of them is refused.
+- **Protected:** loginwindow, WindowServer, Dock, Finder, SystemUIServer, ControlCenter, launchd,
+  kernel_task; SysStat itself; the "(kernel & short-lived)" row; and every app the dashboard runs inside
+  (its terminal and shell), found from its parent processes.
+- **No pid reuse accidents.** Each process is identified by pid and start time, checked again right
+  before each signal; a pid that now belongs to another process is skipped.
+- **Recorded** in `process_actions` and shown in the Alerts tab, so a later look at a spike shows that
+  you quit the app at that time.
 
 UI decisions made along the way:
 - Charts plot **the peak per point** when downsampling (≤ 400 points), so spikes stay visible at 7 days.
@@ -376,6 +403,8 @@ tab rendered from Textual.
 
 ## 11. Known limitations
 
+- Quit was checked on a real app (TextEdit with a saved document: asked to quit, gone in 0.5 s). The
+  save prompt for unsaved changes comes from the app itself and was not exercised by a test.
 - Banners (headless, or cards turned off) show as coming from "Script Editor" (osascript). Alert
   cards ignore Focus / Do Not Disturb.
 - `kernel_task` is not listed by `ps`; its CPU is part of **(kernel & short-lived)**. System processes
