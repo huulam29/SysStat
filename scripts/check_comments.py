@@ -21,7 +21,8 @@ PRAGMA = re.compile(
     r"|shellcheck\s+(disable|source|shell)=\S+)\s*$"
 )
 REFERENCE = re.compile(
-    r"#\s*(see\s+)?(D-\d{3}|(ARCHITECTURE|DECISIONS|README|AGENTS)\.md(\s+§[\w.-]+)?|https://\S+)\s*$"
+    r"#\s*(see\s+)?(D-\d{3}|P\d{1,2}|(docs/(guides/)?)?(ARCHITECTURE|DECISIONS|PRINCIPLES|README|AGENTS|[a-z]+)\.md"
+    r"(\s+§[\w.-]+)?|https://\S+)\s*$"
 )
 
 

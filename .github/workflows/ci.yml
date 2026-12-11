@@ -186,7 +186,7 @@ jobs:
           KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
         run: |
           if [ -z "$KEY" ]; then
-            echo "::error::Secret RELEASE_DEPLOY_KEY is missing, so CI can't write the version to main. Run scripts/setup-release-bot.sh once (README, 'Versions and releases'), then re-run this workflow."
+            echo "::error::Secret RELEASE_DEPLOY_KEY is missing, so CI can't write the version to main. Run scripts/setup-release-bot.sh once (docs/guides/releasing.md), then re-run this workflow."
             exit 1
           fi
       - uses: actions/checkout@v5

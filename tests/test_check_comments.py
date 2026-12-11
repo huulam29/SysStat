@@ -27,7 +27,8 @@ def other_findings(tmp_path, name: str, source: str) -> list[str]:
 @pytest.mark.parametrize("comment", [
     "# noqa", "# noqa: S608", "# noqa: N802, S101", "# type: ignore[attr-defined]", "# pragma: no cover",
     "# fmt: off", "# shellcheck disable=SC2086", "# D-014", "# see D-014", "# see ARCHITECTURE.md §3a",
-    "# DECISIONS.md", "# https://github.com/huulam29/SysStat/issues/7",
+    "# DECISIONS.md", "# https://github.com/huulam29/SysStat/issues/7", "# P3", "# see PRINCIPLES.md",
+    "# see docs/guides/releasing.md", "# see docs/ARCHITECTURE.md §3a",
 ])
 def test_pragmas_and_short_references_are_allowed(comment):
     assert check.allowed(comment, line=5)
@@ -35,7 +36,8 @@ def test_pragmas_and_short_references_are_allowed(comment):
 
 @pytest.mark.parametrize("comment", [
     "# seconds", "# noqa: S608 (built from fixed names)", "# D-014 because the database may be locked",
-    "# see the daemon", "# TODO: tidy this", "#", "# see https://example.com/" + "x" * 60,
+    "# see the daemon", "# TODO: tidy this", "# P3 keeps alerts", "# see notes",
+    "#", "# see https://example.com/" + "x" * 60,
 ])
 def test_explanations_are_not_allowed(comment):
     assert not check.allowed(comment, line=5)

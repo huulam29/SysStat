@@ -6,7 +6,8 @@ feature is a 7-day history of **which apps** caused each spike, browsable per ap
 
 This document describes how it is built and the main decisions behind it, with the reason for each.
 Smaller decisions, the ones that would otherwise be comments in the code, are numbered in
-[DECISIONS.md](DECISIONS.md); the code refers to them as `# D-014`. Usage is in [README.md](README.md).
+[DECISIONS.md](DECISIONS.md); the code refers to them as `# D-014`. The rules that never change are in
+[PRINCIPLES.md](PRINCIPLES.md). Usage is in [README.md](../README.md) and [guides/usage.md](guides/usage.md).
 
 ## 1. Overview
 
@@ -35,6 +36,41 @@ Two processes, one database, one config file:
 The dashboard never needs the daemon to be running (its Live tab samples on its own), and the daemon
 never needs the dashboard.
 
+### 1.1 How it works, in brief
+
+What a user sees, in one place; the sections below give the design behind each point.
+
+- One background process (`launchd` agent `com.spike-log.agent`) samples every 5 s, evaluates alert
+  rules, updates the menu bar, and every 30 s writes a history row: system averages plus the top 5
+  apps by CPU and by memory. Helper processes are grouped under their `.app` (all Chrome helpers
+  count as "Google Chrome"). For per-app history it also records every app using at least 0.5% CPU or
+  50 MB of memory (configurable in Settings); below both it counts as idle. About 9 MB per week.
+- **Every process counts, including the system's.** Your own processes are read directly; other users'
+  processes (WindowServer, Spotlight's `mds_stores`, Time Machine's `backupd`, ...) are read through
+  macOS's `/bin/ps`, which is installed with the rights to see them. CPU that no process accounts for
+  (kernel work, and processes that start and finish between two samples) is listed as
+  **(kernel & short-lived)**, so a spike is never pinned on the wrong app. Turn system processes off in
+  Settings if you prefer (saves about 0.3% of one core).
+- **Memory per app is its footprint**, the figure Activity Monitor shows (it includes compressed and
+  swapped memory and doesn't count shared memory twice). System processes read through `ps` show
+  their resident memory instead.
+- **Disk free is what Finder shows** as available, including space macOS frees on demand (purgeable).
+  Network shares are not checked (a share whose server has gone away could block the check).
+- Once a day (and at start-up if a day has passed) the agent cleans the database: deletes rows older
+  than the retention period, compacts the file and truncates the write-ahead log.
+- An alert fires when a value stays past its threshold for *N* seconds, then waits a cooldown
+  before repeating. It appears as a card at the top right of the screen that **stays until you
+  dismiss it** with Dismiss or the × in its corner (or click "Open dashboard"); a repeat of the same alert updates its card, and at most
+  4 are shown (all are kept in the menu's Recent alerts and the Alerts tab). To get macOS banners
+  instead, turn off "Keep alerts on screen until dismissed" in Settings. Cards don't follow Focus /
+  Do Not Disturb. Each sustained breach is also stored as a *spike* with the apps on top at its peak
+  (recorded even while alerts are paused). A spike ends once the value has stayed below the threshold
+  for 10 s (a single dip doesn't split it), and at the last sample before the Mac went to sleep.
+- Settings are checked when the file is loaded: a value out of range (for example a 0 s sample
+  interval) is ignored with a line in the log, and the default is used.
+- Default rules: CPU > 85% for 30 s; memory > 90% for 30 s or memory pressure critical; any volume
+  < 10% free; one app > 80% CPU for 2 min; one app > 4 GB memory for 30 s.
+
 ## 2. Technology decisions
 
 | Decision | Choice | Why |
@@ -58,8 +94,12 @@ dev: `pytest`, `pytest-asyncio`. No database server, Docker, Node, root or Homeb
 ```
 Formula/spike-log.rb    Homebrew formula (this repo is its tap)
 formula_renames.json    tells Homebrew that the `sysstat` formula is now `spike-log` (D-043)
-AGENTS.md               instructions for AI agents working on spike-log (CLAUDE.md imports it)
-DECISIONS.md            numbered decisions (D-001...): the reasons the code doesn't carry as comments
+AGENTS.md               instructions for AI agents: rules, and where each kind of detail lives
+docs/PRINCIPLES.md      the rules that don't change (P1-P9)
+docs/ARCHITECTURE.md    this file: how spike-log is built
+docs/DECISIONS.md       numbered decisions (D-001...): the reasons the code doesn't carry as comments
+docs/guides/            usage, development and releasing, in detail
+.claude/skills/         general working rules as skills (PR format, no comments, changelog, ...)
 CHANGELOG.md            changes per version (Keep a Changelog); Unreleased until a release
 scripts/bump-version.sh choose a minor/major version in a pull request (else CI bumps the patch)
 scripts/version.py      the version: plan after a merge, bump (changelog, pyproject, uv.lock), formula tag
