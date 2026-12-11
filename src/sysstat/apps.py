@@ -1,8 +1,4 @@
-"""Map a process to the app it belongs to.
-
-Processes inside a .app bundle are grouped under the outermost bundle's name, so
-"Google Chrome Helper (Renderer)" counts as "Google Chrome". Everything else keeps its process name.
-"""
+"""Map a process to the app it belongs to (D-009)."""
 from __future__ import annotations
 
 

@@ -1,14 +1,4 @@
-"""Quit or force quit an app's processes, on the user's request from the dashboard.
-
-Rules (see ARCHITECTURE.md, "Quitting apps"):
-- Only ever on an explicit, confirmed request. SysStat never ends a process by itself.
-- Graceful first: an app bundle is asked to quit like ⌘Q (it can ask to save and closes its own
-  helpers); other processes get SIGTERM. SIGKILL only on a separate Force Quit request.
-- Only the user's own processes. SysStat has no admin rights and does not ask for them.
-- Protected: the session and system UI, SysStat itself, and whatever runs this dashboard.
-- Each process is identified by (pid, start time) and checked again right before a signal, so a pid
-  reused since the list was made is never hit.
-"""
+"""Quit or force quit an app's processes on the user's request (ARCHITECTURE.md §6.1)."""
 from __future__ import annotations
 
 import logging
@@ -24,7 +14,6 @@ from .collector import OTHER_APPS, SELF_APP, _is_sysstat
 
 log = logging.getLogger(__name__)
 
-# Ending these logs you out, breaks the desktop, or cannot be done at all.
 PROTECTED = {
     "loginwindow": "ending it logs you out",
     "WindowServer": "it draws the whole screen; ending it logs you out",
@@ -40,18 +29,18 @@ PROTECTED = {
 @dataclass(frozen=True)
 class Proc:
     pid: int
-    started: float  # create time: with pid, identifies the process
+    started: float
     name: str
     command: str
-    own: bool  # run by this user (so we may signal it)
-    main: bool  # the app bundle's main executable (Contents/MacOS/...)
+    own: bool
+    main: bool
 
 
 @dataclass
 class Plan:
     app: str
     procs: list[Proc] = field(default_factory=list)
-    refusal: str | None = None  # why this app must not be quit; None if allowed
+    refusal: str | None = None
 
     @property
     def own(self) -> list[Proc]:
@@ -67,8 +56,7 @@ class Plan:
 
 
 def is_main_executable(exe: str | None) -> bool:
-    """True for /…/Foo.app/Contents/MacOS/foo, where Foo.app is the outermost bundle and nothing
-    nested follows (helpers live in Foo.app/Contents/Frameworks/…/Helper.app/…)."""
+    """True for the main executable of an outermost app bundle (Foo.app/Contents/MacOS/foo)."""
     if not exe:
         return False
     parts = exe.split("/")
@@ -165,11 +153,11 @@ def alive(plan_: Plan) -> list[Proc]:
 def _ask_app_to_quit(pid: int) -> bool:
     """Ask a GUI app to quit as ⌘Q does (it may ask to save). False if it isn't a running app."""
     try:
-        from AppKit import NSRunningApplication  # pyobjc, installed with rumps
+        from AppKit import NSRunningApplication
 
         app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
         return bool(app is not None and app.terminate())
-    except Exception:  # no AppKit, or not a GUI app
+    except Exception:
         return False
 
 
@@ -185,8 +173,7 @@ def _signal(proc: Proc, sig: int) -> bool:
 
 
 def request_quit(plan_: Plan) -> str:
-    """Graceful quit. An app bundle with a main process is asked to quit (helpers end with it);
-    otherwise every own process gets SIGTERM. Returns a short description of what was done."""
+    """Ask the app to quit (bundle) or SIGTERM its processes; returns what was done."""
     if plan_.refusal:
         raise ValueError(plan_.refusal)
     mains = plan_.mains

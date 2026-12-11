@@ -46,7 +46,6 @@ class SysStatApp(App):
         yield Footer()
 
     def on_tabbed_content_tab_activated(self, event: TabbedContent.TabActivated) -> None:
-        # Views only refresh while visible; bring the one just shown up to date at once.
         for child in event.pane.children:
             shown = getattr(child, "on_shown", None)
             if shown is not None:
@@ -64,7 +63,7 @@ class SysStatApp(App):
         self.push_screen(QuitDialog(app_name, usage))
 
     def action_tab(self, tab: str) -> None:
-        while len(self.screen_stack) > 1:  # e.g. an app's history screen is open: go back first
+        while len(self.screen_stack) > 1:
             self.pop_screen()
         self.screen.query_one(TabbedContent).active = tab
 

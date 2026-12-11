@@ -104,7 +104,6 @@ async def test_enter_opens_app_history(tmp_path):
         assert isinstance(app.screen, AppHistoryScreen)
         await pilot.press("escape")
         await pilot.pause()
-        # From the History ranking: Safari is in every seeded record.
         await pilot.press("2")
         await pilot.pause()
         from textual.widgets import TabbedContent
@@ -120,7 +119,7 @@ async def test_enter_opens_app_history(tmp_path):
         scr.query_one("#ah-range").value = 3600
         await pilot.pause()
         assert scr.range == 3600
-        await pilot.press("3")  # tab keys work from the app screen too
+        await pilot.press("3")
         await pilot.pause()
         assert not isinstance(app.screen, AppHistoryScreen)
         assert app.query_one(TabbedContent).active == "alerts"
@@ -135,8 +134,10 @@ async def test_details_at_a_zoomed_out_peak_name_the_peak_apps(tmp_path):
     st = Store(tmp_path / "h.db")
     st.db.execute("PRAGMA synchronous=OFF")
     now = time.time()
-    n = 2880  # 24 h of 30 s rows: the 24 h view draws buckets of 7.2 rows
-    peak_row = int(200 * n / 400) + 1  # inside a bucket, not its last row
+    rows_in_24h_at_30s = 2880
+    n = rows_in_24h_at_30s
+    peak_row_inside_a_bucket = int(200 * n / 400) + 1
+    peak_row = peak_row_inside_a_bucket
     for i in range(n):
         ts = now - 86400 + 15 + i * 30
         if i == peak_row:
@@ -173,11 +174,11 @@ async def test_refresh_keeps_the_selected_spike(tmp_path):
         await pilot.press("down", "down", "down")
         await pilot.pause()
         assert table.cursor_row == 3 and "App1" in str(app.query_one("#hist-detail").render())
-        sid = st.open_spike("cpu", "system", now - 60, 99,  # a new spike arrives on top
+        sid = st.open_spike("cpu", "system", now - 60, 99,
                             [{"app": "New", "cpu": 100, "rss": 1, "kind": "cpu"}])
-        app.query_one(HistoryView).load()  # the 30 s refresh
+        app.query_one(HistoryView).load()
         await pilot.pause()
-        assert table.cursor_row == 4  # same spike, one row lower
+        assert table.cursor_row == 4, "the same spike, one row lower"
         assert "App1" in str(app.query_one("#hist-detail").render())
 
 
@@ -197,7 +198,7 @@ async def test_time_cursor_stays_on_its_moment(tmp_path, monkeypatch):
         await pilot.pause()
         hv.move_cursor(-(len(hv.points) - 1 - 60))
         ts0 = hv.points[hv.cursor][0]
-        for i in range(10):  # five minutes pass
+        for i in range(10):
             st.add_snapshot(snap(now + 15 + i * 30), top_n=5)
         monkeypatch.setattr(history.time, "time", lambda: now + 300)
         hv.load()
@@ -223,14 +224,14 @@ async def test_alerts_tab_keeps_position_on_refresh(tmp_path):
         await pilot.pause()
         scroll = table.scroll_y
         assert table.cursor_row == 60 and scroll > 0
-        app.query_one(AlertsView).load()  # nothing new: nothing moves
+        app.query_one(AlertsView).load()
         await pilot.pause()
         assert table.cursor_row == 60 and table.scroll_y == scroll
         st.add_alert(now, "cpu", "system", 95, 85, "newest")
         app.query_one(AlertsView).load()
         await pilot.pause()
         await pilot.pause()
-        assert table.cursor_row == 61  # still on the same alert
+        assert table.cursor_row == 61, "still on the same alert"
         assert "alert 60" in str(table.get_row_at(table.cursor_row))
 
 
@@ -245,8 +246,6 @@ async def test_live_selection_follows_the_app(tmp_path):
     app = SysStatApp(store=Store(tmp_path / "h.db"))
     async with app.run_test(size=(160, 50)) as pilot:
         lv = app.query_one(LiveView)
-        # The tab's own timers also sample (every 2 s, sooner on a slow machine), so the fake collector
-        # returns the current snapshot as often as it is asked.
         lv.collector.sample = lambda: current["snap"]
         lv.refresh_data()
         table = app.query_one("#live-apps")
@@ -254,7 +253,7 @@ async def test_live_selection_follows_the_app(tmp_path):
         await pilot.pause()
         assert lv._shown[table.cursor_row][0] == "Alpha"
         current["snap"] = second
-        lv.refresh_data()  # Beta becomes the busiest
+        lv.refresh_data()
         await pilot.press("enter")
         await pilot.pause()
         assert isinstance(app.screen, AppHistoryScreen) and app.screen.app_name == "Alpha"
@@ -278,7 +277,7 @@ async def test_settings_rejects_out_of_range_and_reloads_hand_edits(tmp_path):
         cfg.alerts.cpu.threshold = 42
         config.save(cfg)
         os.utime(p, (1, 1))
-        await pilot.press("1", "4")  # leave the tab and come back
+        await pilot.press("1", "4")
         await pilot.pause()
         assert app.query_one("#cpu-threshold").value == "42"
 
@@ -318,8 +317,7 @@ def _cancel_focused(app) -> bool:
 
 
 async def _press(pilot, selector: str) -> None:
-    """Press a dialog button directly: a click by position can land before a relabelled button is
-    laid out again."""
+    """Press a dialog button directly instead of clicking its position (D-041)."""
     await pilot.pause()
     pilot.app.screen.query_one(selector).press()
     await pilot.pause()
@@ -332,7 +330,6 @@ async def test_quit_dialog_confirms_then_quits_and_records(tmp_path, sleeper):
     store = seeded_store(tmp_path)
     app = SysStatApp(store=store)
     async with app.run_test(size=(160, 50)) as pilot:
-        # Escape (and Cancel, which has the focus) leave it running.
         app.open_quit_dialog(sleeper.name, "CPU 0.0%")
         await _until(pilot, lambda: isinstance(app.screen, QuitDialog) and app.screen.stage == "confirm"
                      and _cancel_focused(app))
@@ -361,7 +358,7 @@ async def test_quit_dialog_confirms_then_quits_and_records(tmp_path, sleeper):
 async def test_quit_dialog_offers_force_quit(tmp_path, sleeper, monkeypatch):
     from sysstat.tui import quit_dialog
 
-    monkeypatch.setattr(quit_dialog, "GRACE", 0.5)
+    monkeypatch.setattr(quit_dialog, "GRACE_SECONDS", 0.5)
     proc = sleeper(ignore_term=True)
     store = seeded_store(tmp_path)
     app = SysStatApp(store=store)
@@ -387,7 +384,7 @@ async def test_quit_dialog_refuses_protected_apps(tmp_path):
         await _until(pilot, lambda: isinstance(app.screen, QuitDialog) and app.screen.stage == "done")
         assert "logs you out" in str(app.screen.query_one("#quit-text").render())
         assert not app.screen.query_one("#go").display
-        await pilot.press("enter")  # Close has the focus
+        await pilot.press("enter")
         await _until(pilot, lambda: not isinstance(app.screen, QuitDialog))
 
 
@@ -411,11 +408,11 @@ async def test_app_history_screen_has_a_kill_button(tmp_path, sleeper):
         assert app.screen.app_name == sleeper.name
         await pilot.press("escape")
         await _until(pilot, lambda: isinstance(app.screen, AppHistoryScreen))
-        await pilot.press("k")  # the key does the same
+        await pilot.press("k")
         await _until(pilot, lambda: isinstance(app.screen, QuitDialog))
         await pilot.press("escape")
         await pilot.pause()
-        assert proc.poll() is None  # nothing was killed
+        assert proc.poll() is None
 
 
 async def test_live_table_marks_the_sort_column(tmp_path):
@@ -431,7 +428,7 @@ async def test_live_table_marks_the_sort_column(tmp_path):
 
         assert app.query_one(LiveView).sort_by == "cpu"
         assert "CPU % ▼" in header() and "Memory ▼" not in header()
-        table.focus()  # `s` is the Live view's key
+        table.focus()
         await pilot.press("s")
         await pilot.pause()
         assert "Memory ▼" in header() and "CPU % ▼" not in header()

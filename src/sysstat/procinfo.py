@@ -1,14 +1,4 @@
-"""Per-process CPU time and memory on macOS.
-
-Own-user processes: one `proc_pid_rusage` call each. It returns CPU time and the *physical
-footprint*, the memory figure Activity Monitor and `top` show (it includes compressed and swapped
-pages, and doesn't count shared pages twice the way summed RSS does).
-
-Processes of other users (root daemons such as WindowServer, Spotlight's mds_stores, Time Machine's
-backupd) can't be read by a normal user. For those we read `/bin/ps`, which macOS installs setuid
-root for exactly this purpose (Activity Monitor-style tools such as Stats do the same). `ps` gives
-CPU time (10 ms resolution) and RSS, not the footprint, so their memory is approximate.
-"""
+"""Per-process CPU time and memory on macOS (D-003)."""
 from __future__ import annotations
 
 import ctypes
@@ -39,11 +29,7 @@ class _Timebase(ctypes.Structure):
 
 
 def rusage_reader():
-    """Return read(pid) -> (cpu seconds, footprint bytes), or None if proc_pid_rusage is unusable.
-
-    read() raises PermissionError for processes of other users and ProcessLookupError for processes
-    that have exited. The result is checked against psutil for this process before it is trusted.
-    """
+    """read(pid) -> (cpu seconds, footprint bytes), or None if proc_pid_rusage is unusable."""
     try:
         libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
         libsys = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
@@ -52,7 +38,6 @@ def rusage_reader():
         fn.restype = ctypes.c_int
         tb = _Timebase()
         libsys.mach_timebase_info(ctypes.byref(tb))
-        # CPU times are in Mach time units (nanoseconds on Intel, 125/3 ns on Apple Silicon).
         to_sec = tb.numer / tb.denom / 1e9 if tb.denom else 1e-9
     except (OSError, AttributeError):
         return None
@@ -77,7 +62,7 @@ def rusage_reader():
         if abs(cpu - (t.user + t.system)) < 0.5 and footprint > 0:
             return read
         log.warning("proc_pid_rusage disagrees with psutil (%.2fs vs %.2fs); not using it", cpu, t.user + t.system)
-    except Exception as exc:  # anything odd: fall back to psutil
+    except Exception as exc:
         log.warning("proc_pid_rusage unusable: %s", exc)
     return None
 
@@ -115,9 +100,7 @@ def parse_cputime(s: str) -> float:
 
 
 def ps_sample(timeout: float = 5.0) -> dict[int, tuple[float, int]]:
-    """{pid: (cpu seconds, rss bytes)} for every process, read through the setuid /bin/ps.
-
-    Empty on any failure (the caller then simply has no data for other users' processes)."""
+    """{pid: (cpu seconds, rss bytes)} for every process via /bin/ps; empty on failure."""
     try:
         out = subprocess.run([PS, "-axo", "pid=,time=,rss="], capture_output=True, text=True,
                              timeout=timeout, check=False).stdout

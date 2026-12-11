@@ -1,13 +1,9 @@
 name: Apple Silicon tests
 
-# The test suite on an Apple Silicon (arm64) runner, the platform SysStat is built for. CI's own test
-# job runs on Intel because GitHub's arm64 macOS runners are often short of capacity; this run is
-# separate so a wait for one never blocks a pull request or a release. It covers what differs on
-# Apple Silicon, such as the Mach time units the process reader converts.
 
 on:
   schedule:
-    - cron: "17 6 * * 1"  # Mondays 06:17 UTC
+    - cron: "17 6 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -16,7 +12,7 @@ permissions:
 jobs:
   test:
     name: Tests (macOS, Apple Silicon)
-    runs-on: macos-15
+    runs-on: macos-15  # D-037
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5

@@ -1,9 +1,4 @@
-"""Confirm-then-quit dialog for one app (Live tab and app history screen, key k).
-
-Steps: look up the app's processes -> confirm Quit (Cancel focused) -> ask it to quit and wait ->
-if anything is still running, offer Force Quit (Cancel focused again). Every Quit and Force Quit is
-recorded in the history (process_actions) and shows in the Alerts tab.
-"""
+"""Confirm-then-quit dialog for one app (D-034)."""
 from __future__ import annotations
 
 from textual import work
@@ -16,7 +11,7 @@ from textual.widgets import Button, Static
 from .. import proccontrol
 from ..store import record_process_action
 
-GRACE = 5.0  # seconds an app gets to quit before Force Quit is offered
+GRACE_SECONDS = 5.0
 SHOW_PROCS = 6
 
 
@@ -43,7 +38,7 @@ class QuitDialog(ModalScreen[str | None]):
         self.app_name = app_name
         self.usage = usage
         self.plan: proccontrol.Plan | None = None
-        self.stage = "lookup"  # lookup -> confirm -> quitting -> force -> done
+        self.stage = "lookup"
 
     def compose(self) -> ComposeResult:
         with Vertical(id="quit-box"):
@@ -57,7 +52,6 @@ class QuitDialog(ModalScreen[str | None]):
         self.query_one("#cancel", Button).focus()
         self._lookup()
 
-    # ---- steps ---------------------------------------------------------------
     @work(thread=True, exclusive=True)
     def _lookup(self) -> None:
         plan = proccontrol.plan(self.app_name)
@@ -97,15 +91,15 @@ class QuitDialog(ModalScreen[str | None]):
     @work(thread=True, exclusive=True)
     def _quit(self) -> None:
         plan = self.plan
-        assert plan is not None  # noqa: S101 (Go is enabled only once a plan exists)
+        assert plan is not None  # noqa: S101
         pids = [p.pid for p in plan.own]
         try:
             desc = proccontrol.request_quit(plan)
-        except Exception as exc:  # e.g. refused meanwhile
+        except Exception as exc:
             self.app.call_from_thread(self._finish, f"Could not quit {self.app_name}: {exc}", "error")
             return
-        left = proccontrol.wait_gone(plan, GRACE)
-        result = "ended" if not left else f"{_plural(len(left), 'process')} still running after {GRACE:.0f} s"
+        left = proccontrol.wait_gone(plan, GRACE_SECONDS)
+        result = "ended" if not left else f"{_plural(len(left), 'process')} still running after {GRACE_SECONDS:.0f} s"
         self._record("quit", pids, f"{desc}; {result}")
         if left:
             self.app.call_from_thread(self._offer_force, left)
@@ -127,7 +121,7 @@ class QuitDialog(ModalScreen[str | None]):
     @work(thread=True, exclusive=True)
     def _force(self) -> None:
         plan = self.plan
-        assert plan is not None  # noqa: S101 (Go is enabled only once a plan exists)
+        assert plan is not None  # noqa: S101
         targets = proccontrol.alive(plan)
         n = proccontrol.force_quit(plan)
         left = proccontrol.wait_gone(plan, 2.0)
@@ -142,7 +136,7 @@ class QuitDialog(ModalScreen[str | None]):
     def _record(self, action: str, pids: list[int], result: str) -> None:
         try:
             record_process_action(self.app.store.path, self.app_name, action, pids, result)
-        except Exception as exc:  # the action itself happened; don't hide that behind a DB error
+        except Exception as exc:
             self.app.call_from_thread(self.app.notify, f"Could not record the {action} in the history: {exc}",
                                       severity="warning")
 
@@ -151,7 +145,6 @@ class QuitDialog(ModalScreen[str | None]):
         self.app.notify(message, severity=severity)
         self.dismiss(message)
 
-    # ---- input ---------------------------------------------------------------
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "cancel":
             self.action_cancel()
@@ -161,7 +154,7 @@ class QuitDialog(ModalScreen[str | None]):
             if self.stage == "confirm":
                 self.stage = "quitting"
                 self.query_one("#quit-text", Static).update(
-                    f"Asking [b]{self.app_name}[/] to quit… (waiting up to {GRACE:.0f} s)")
+                    f"Asking [b]{self.app_name}[/] to quit… (waiting up to {GRACE_SECONDS:.0f} s)")
                 self._quit()
             elif self.stage == "force":
                 self.stage = "quitting"
@@ -169,6 +162,6 @@ class QuitDialog(ModalScreen[str | None]):
                 self._force()
 
     def action_cancel(self) -> None:
-        if self.stage == "quitting":  # a request is in flight; its outcome closes the dialog
+        if self.stage == "quitting":
             return
         self.dismiss(None)

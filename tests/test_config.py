@@ -17,7 +17,7 @@ def test_partial_and_bad_values_fall_back(tmp_path):
     p = tmp_path / "c.toml"
     p.write_text('[alerts.cpu]\nthreshold = "high"\nduration = 5\n[unknown]\nx = 1\n')
     cfg = config.load(p)
-    assert cfg.alerts.cpu.threshold == 85  # bad type ignored
+    assert cfg.alerts.cpu.threshold == 85, "a value of the wrong type is ignored"
     assert cfg.alerts.cpu.duration == 5
 
 
@@ -36,7 +36,7 @@ def test_watcher_reloads(tmp_path):
     cfg = config.Config()
     cfg.alerts.cpu.threshold = 50
     config.save(cfg, p)
-    os.utime(p, (1, 1))  # force a different mtime
+    os.utime(p, (1, 1))
     assert w.poll()
     assert w.config.alerts.cpu.threshold == 50
 
@@ -56,9 +56,9 @@ def test_out_of_range_values_keep_defaults(tmp_path):
                  "[alerts.cpu]\nthreshold = nan\nduration = -5\n[alerts.memory]\nthreshold = 150\n")
     cfg = config.load(p)
     d = config.Config()
-    assert cfg.sampling.live_interval == d.sampling.live_interval  # 0 would be a busy loop
-    assert cfg.sampling.retention_days == d.sampling.retention_days  # 0 would wipe history
-    assert cfg.sampling.top_n == d.sampling.top_n  # a fraction broke every history write
+    assert cfg.sampling.live_interval == d.sampling.live_interval, "0 would be a busy loop"
+    assert cfg.sampling.retention_days == d.sampling.retention_days, "0 would wipe the history"
+    assert cfg.sampling.top_n == d.sampling.top_n, "a fraction broke every history write"
     assert cfg.sampling.history_interval == 60 and isinstance(cfg.sampling.history_interval, int)
     assert cfg.alerts.cpu.threshold == 85 and cfg.alerts.cpu.duration == 30
     assert cfg.alerts.memory.threshold == 90

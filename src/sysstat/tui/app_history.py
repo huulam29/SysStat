@@ -61,7 +61,7 @@ class AppHistoryScreen(Screen):
         with Horizontal(id="ah-head"):
             yield Static(f"[b]{self.app_name}[/]  [dim]history of this app only. Esc to go back.[/]", id="ah-title")
             kill = Button("Kill-it", id="ah-kill", variant="error")
-            kill.can_focus = False  # click it or press k; a stray Enter must not open the kill dialog
+            kill.can_focus = False  # D-033
             yield kill
         with Horizontal(id="ah-bar"):
             yield Select(RANGES, value=self.range, allow_blank=False, id="ah-range")
@@ -135,7 +135,7 @@ class AppHistoryScreen(Screen):
                      yside="right")
         fmt = "%H:%M" if self.range <= 86400 else "%a %H:%M"
         ticks = [xs[0] + (xs[-1] - xs[0]) * i / 5 for i in range(6)] if len(xs) > 1 else xs
-        plt.xticks(ticks, [time.strftime(fmt, time.localtime(t)) for t in ticks])
+        plt.xticks(ticks, [time.strftime(fmt, time.localtime(t)) for t in ticks])  # D-032
         plt.ylim(0, max(1.0, max(p[1] for p in pts) * 1.15))
         plt.title(self.app_name)
         chart.refresh()
