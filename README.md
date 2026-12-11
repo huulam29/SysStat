@@ -34,14 +34,13 @@ Measured on an M-series Mac with ~500 processes; spike-log records its own usage
 ## Install
 
 ```bash
-brew tap huulam29/spike-log https://github.com/huulam29/SysStat
+brew tap huulam29/spike-log https://github.com/huulam29/spike-log
 brew trust --formula huulam29/spike-log/spike-log
 brew install spike-log
 ```
 
 - Then `spike-log start`, or start it from the dashboard's **Menu bar** tab
 - From a git checkout: `./install.sh`
-- Coming from SysStat: run `spike-log` once; your settings and history move over
 
 ## Use
 

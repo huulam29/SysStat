@@ -93,7 +93,6 @@ dev: `pytest`, `pytest-asyncio`. No database server, Docker, Node, root or Homeb
 
 ```
 Formula/spike-log.rb    Homebrew formula (this repo is its tap)
-formula_renames.json    tells Homebrew that the `sysstat` formula is now `spike-log` (D-043)
 AGENTS.md               instructions for AI agents: rules, and where each kind of detail lives
 docs/PRINCIPLES.md      the rules that don't change (P1-P9)
 docs/ARCHITECTURE.md    this file: how spike-log is built
@@ -114,7 +113,6 @@ src/spike_log/
   cli.py                subcommands: tui (default), start, stop, daemon [--headless] [--log-file],
                         install-agent, uninstall-agent, status, config, cleanup
   paths.py              file locations; each overridable by env var (used by tests)
-  migrate.py            one-time move from the old name, SysStat: folders and login item (D-043)
   config.py             dataclasses + defaults, TOML load/save, mtime-based Watcher
   collector.py          Snapshot of CPU / memory / disks / per-app usage
   apps.py               process → app name (outermost .app bundle)
@@ -144,7 +142,7 @@ Two ways to install, which should not be mixed (each puts its own `spike-log` on
 
 | Method | For | How |
 |---|---|---|
-| **Homebrew** | Normal use | `brew tap huulam29/spike-log https://github.com/huulam29/SysStat`, `brew install spike-log` |
+| **Homebrew** | Normal use | `brew tap huulam29/spike-log https://github.com/huulam29/spike-log`, `brew install spike-log` |
 | **git checkout + `install.sh`** | Development | uv venv in the project, `~/.local/bin/spike-log` symlink |
 
 Homebrew decisions (asked and confirmed):

@@ -56,17 +56,10 @@ bottom of the menu bar menu. `spike-log status` and the dashboard's Menu bar tab
 menu bar app is running, and say so when it is older than the installed one (after an upgrade it keeps
 running until it is restarted).
 
-## Coming from SysStat
-
-spike-log was called SysStat before 0.3.0. The first `spike-log` command you run moves your settings,
-history and logs to their new folders, replaces the old login item with the new one (if start at
-login was on), and stops the old menu bar app. With Homebrew, `brew update && brew upgrade` installs
-`spike-log` in place of `sysstat`; from a git checkout, pull and run `./install.sh` again.
-
 ## Install with Homebrew
 
 ```bash
-brew tap huulam29/spike-log https://github.com/huulam29/SysStat
+brew tap huulam29/spike-log https://github.com/huulam29/spike-log
 brew trust --formula huulam29/spike-log/spike-log
 brew install spike-log
 ```

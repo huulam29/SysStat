@@ -91,7 +91,7 @@ def test_formula_installs_a_released_version():
     formula = (ROOT / "Formula" / "spike-log.rb").read_text()
     m = re.search(r'^  url "([^"]+)", tag: "v(\d+)\.(\d+)\.(\d+)"$', formula, re.M)
     assert m, "the formula should download a git tag"
-    assert m.group(1) == "https://github.com/huulam29/SysStat.git"
+    assert m.group(1) == "https://github.com/huulam29/spike-log.git"
     released = tuple(map(int, m.group(2, 3, 4)))
     assert released <= tuple(map(int, version.split(".")))
     assert changelog.section((ROOT / "CHANGELOG.md").read_text(), ".".join(map(str, released)))
