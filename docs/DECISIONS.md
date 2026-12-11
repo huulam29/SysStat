@@ -343,3 +343,23 @@ Newer Homebrew versions refuse to load a formula from a third-party tap until th
 check run `brew trust --formula huulam29/spike-log/spike-log`: it trusts this formula only, not anything
 added to the tap later, the narrowest grant that makes the install work. The pre-release Homebrew check
 installs from a local tap made with `brew tap-new`, which Homebrew trusts already, so it never saw this.
+
+### D-045: Documents in levels; general rules as skills
+Decided with the owner. The rules had spread across the README, AGENTS.md, ARCHITECTURE.md and this file,
+so nothing said which of them could change. Now:
+
+- **Levels**, read top-down: `docs/PRINCIPLES.md` (P1-P9, changed only by the owner), `docs/ARCHITECTURE.md`
+  (how it is built), this file (why), and `docs/guides/` (usage, development, releasing in detail).
+  Product promises, code rules and process rules became principles; UI rules such as "tables keep their
+  place" stay decisions (D-030), which can change.
+- **The README is brief**, in the style of a pull request description: what and why, features, measured
+  evidence, install, a short command table, links. Its details moved to the guides; "How it works" moved
+  to ARCHITECTURE.md §1.1.
+- **AGENTS.md maps each kind of detail to its document**, so agents read and write at the right level.
+- **General rules became skills**, written for any project: `pr-description`, `code-without-comments`,
+  `changelog-entries`, `reliable-ui-tests`, `quiet-logging`, `performance-budget`. The same files are in
+  the repository's `.claude/skills` (for anyone working here) and in the owner's `~/.claude/skills` (for
+  their other projects). Agents other than Claude read the `SKILL.md` files directly. The release
+  process stays in the releasing guide: it is specific to spike-log.
+- The comment checker accepts references to the new documents and principles (`# P3`,
+  `# see docs/guides/releasing.md`).

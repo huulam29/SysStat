@@ -7,9 +7,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 Add entries under **Unreleased** as you make changes, grouped as Added, Changed, Deprecated, Removed,
 Fixed or Security. After each merge, CI moves Unreleased into the next version's section (the next
 patch version, unless the pull request chose one with `scripts/bump-version.sh`). Versions are released
-(tag, GitHub release, Homebrew) only when asked; see README.md, "Versions and releases".
+(tag, GitHub release, Homebrew) only when asked; see docs/guides/releasing.md.
 
 ## [Unreleased]
+
+### Changed
+
+- The documentation is reorganised: a short README, and details in `docs/` (principles, architecture,
+  decisions, and guides for usage, development and releasing).
 
 ## [0.3.1] - 2026-12-11
 

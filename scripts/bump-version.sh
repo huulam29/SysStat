@@ -10,7 +10,7 @@ Moves CHANGELOG.md's Unreleased entries into a dated section for the new version
 pyproject.toml and uv.lock. Nothing is committed or pushed: review, commit, push.
 
 Only needed for a minor or major version. Releasing is separate: label the pull request
-'release', or run the CI workflow on main with "release" ticked (README.md, "Versions and releases").
+'release', or run the CI workflow on main with "release" ticked (docs/guides/releasing.md).
 USAGE
 }
 
