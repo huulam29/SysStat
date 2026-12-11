@@ -42,7 +42,7 @@ def test_cards_stay_stack_and_merge_repeats(stack):
     texts = [v.stringValue() for v in top.contentView().subviews() if hasattr(v, "stringValue")]
     assert "High CPU (2×)" in texts and "CPU 97%" in texts
     a, b = (c["panel"].frame() for c in stack._cards)
-    assert a.origin.y > b.origin.y  # newest on top
+    assert a.origin.y > b.origin.y, "newest on top"
     for i in range(6):
         stack.show(("app_cpu", f"App{i}"), "App using a lot of CPU", "x", now)
     assert stack.count() == cards.MAX_CARDS
@@ -69,5 +69,5 @@ def test_monitor_uses_its_alert_sink():
     from sysstat.daemon import Monitor
 
     m = Monitor()
-    assert m.alert_sink.__func__ is Monitor.alert_sink  # banners unless the menu bar app replaces it
+    assert m.alert_sink.__func__ is Monitor.alert_sink
     m.close()

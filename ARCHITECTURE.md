@@ -4,8 +4,9 @@ SysStat is a macOS-only system monitor in the spirit of Stats / iStat Menus: CPU
 the menu bar, threshold alerts in Notification Center, and a terminal dashboard. Its distinguishing
 feature is a 7-day history of **which apps** caused each spike, browsable per app.
 
-This document describes how it is built and records the decisions behind it, with the reason for
-each. Usage is in [README.md](README.md).
+This document describes how it is built and the main decisions behind it, with the reason for each.
+Smaller decisions, the ones that would otherwise be comments in the code, are numbered in
+[DECISIONS.md](DECISIONS.md); the code refers to them as `# D-014`. Usage is in [README.md](README.md).
 
 ## 1. Overview
 
@@ -57,11 +58,14 @@ dev: `pytest`, `pytest-asyncio`. No database server, Docker, Node, root or Homeb
 ```
 Formula/sysstat.rb      Homebrew formula (this repo is its tap)
 AGENTS.md               instructions for AI agents working on SysStat (CLAUDE.md imports it)
+DECISIONS.md            numbered decisions (D-001...): the reasons the code doesn't carry as comments
 CHANGELOG.md            changes per version (Keep a Changelog); Unreleased until a release
 scripts/bump-version.sh choose a minor/major version in a pull request (else CI bumps the patch)
 scripts/version.py      the version: plan after a merge, bump (changelog, pyproject, uv.lock), formula tag
 scripts/setup-release-bot.sh  one-time: CI's deploy key, its ruleset bypass, the `release` label
 scripts/changelog.py    moves Unreleased into the version's section; prints a version's notes
+scripts/lint.sh         ruff and the comment check, as CI runs them
+scripts/check_comments.py  fails on comments and multi-line docstrings outside the allowed forms (D-001)
 sysstat                 bash launcher (follows symlinks, runs .venv/bin/python -m sysstat)
 install.sh              uv sync, link ~/.local/bin/sysstat, create config, install LaunchAgent (--no-agent to skip)
 uninstall.sh            remove agent and link; --purge also deletes config, history, logs
@@ -162,8 +166,17 @@ from macOS, finishes in seconds, and installs only the dev group (the app's depe
 The selected families catch bugs (pyflakes, bugbear, pylint errors and warnings, asyncio), security
 problems (bandit), outdated syntax for Python 3.11 and import order. Rules that fight the code's deliberate
 style are left out: imports inside functions (they keep start-up light), complexity scores and literal
-numbers in tests. A deliberate exception is a `# noqa: CODE (reason)` on its line. Formatting is not
-enforced.
+numbers in tests. A deliberate exception is a bare `# noqa: CODE` on its line, explained in D-002.
+Formatting is not enforced.
+
+**No comments in code.** Code explains itself through names, small functions and tests; the reasons
+behind it are numbered in DECISIONS.md, which the code cites as `# D-014` where a line would otherwise look
+wrong (D-001). Comments drift from the code they describe and are read one at a time; a decision log is
+read as a whole and kept current with the change that makes the decision. `scripts/check_comments.py`
+enforces the rule for Python (comment tokens, and docstrings longer than one line), shell, the workflows,
+the formula and `pyproject.toml`, allowing only tool pragmas, a shebang and such short references. It
+runs in the lint job (with a GitHub annotation on each offending line), in `scripts/lint.sh`, and as a
+test.
 
 **CI runners.** The tests run on Intel (`macos-15-intel`) on every pull request: GitHub's arm64 macOS
 runners were short of capacity, and jobs waiting for one were cancelled after 15 minutes ("not acquired

@@ -1,5 +1,4 @@
-"""Alerts tab: every notification the collector sent in the last 7 days, and every Quit / Force Quit
-requested from the dashboard."""
+"""Alerts tab: notifications sent and Quit / Force Quit requests of the last 7 days."""
 from __future__ import annotations
 
 import time

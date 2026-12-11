@@ -17,8 +17,8 @@ log = logging.getLogger(__name__)
 @dataclass
 class AppUsage:
     name: str
-    cpu: float = 0.0  # percent of one core, summed over processes (can exceed 100)
-    rss: int = 0  # memory in bytes: physical footprint (as in Activity Monitor); RSS for system processes
+    cpu: float = 0.0
+    rss: int = 0
     procs: int = 0
 
 
@@ -27,7 +27,7 @@ class DiskUsage:
     mount: str
     label: str
     total: int
-    free: int  # space available to the user, as Finder reports it (includes purgeable space)
+    free: int
     percent_used: float
 
     @property
@@ -38,7 +38,7 @@ class DiskUsage:
 @dataclass
 class Snapshot:
     ts: float
-    cpu: float  # 0-100, whole machine
+    cpu: float
     mem_percent: float
     mem_total: int
     mem_used: int
@@ -54,22 +54,18 @@ class Snapshot:
         return sorted(self.apps, key=lambda a: a.rss, reverse=True)[:n]
 
 
-# CPU the machine used that no listed process accounts for: the kernel, and processes that started
-# and ended between two samples (e.g. compiler runs during a build). Shown like an app so a spike is
-# never silently pinned on whichever visible app happened to be busiest.
-OTHER_APP = "(kernel & short-lived)"
-OTHER_APP_NO_SYSTEM = "(system & short-lived)"  # same, when other users' processes aren't read
+OTHER_APP = "(kernel & short-lived)"  # D-005
+OTHER_APP_NO_SYSTEM = "(system & short-lived)"
 OTHER_APPS = {OTHER_APP, OTHER_APP_NO_SYSTEM}
 SELF_APP = "SysStat"
 NETWORK_FS = {"smbfs", "nfs", "afpfs", "webdav", "ftp", "cifs", "cd9660", "udf"}
-DISK_REFRESH = 60.0  # seconds; free space changes slowly and each lookup costs ~10 ms
+DISK_REFRESH_SECONDS = 60.0
 
 
 def _volume_space(path: str) -> tuple[int, int] | None:
-    """(total, available) as Finder reports them: available includes purgeable space macOS frees on
-    demand. Falls back to statvfs (available to the user, without purgeable space)."""
+    """(total, available) bytes of a volume as Finder reports them (D-006)."""
     try:
-        from Foundation import NSURL  # pyobjc, installed with rumps
+        from Foundation import NSURL
 
         url = NSURL.fileURLWithPath_isDirectory_(path, True)
         vals, _err = url.resourceValuesForKeys_error_(
@@ -79,7 +75,7 @@ def _volume_space(path: str) -> tuple[int, int] | None:
             avail = vals.get("NSURLVolumeAvailableCapacityForImportantUsageKey")
             if total and avail is not None:
                 return int(total), int(avail)
-    except Exception:  # noqa: S110 (no pyobjc, or the volume went away: fall back to statvfs below)
+    except Exception:  # noqa: S110
         pass
     try:
         st = os.statvfs(path)
@@ -89,8 +85,7 @@ def _volume_space(path: str) -> tuple[int, int] | None:
 
 
 def list_disks() -> list[DiskUsage]:
-    """The boot volume plus user-visible local volumes. Network shares are skipped: statfs on a share
-    whose server has gone away can block for minutes."""
+    """The boot volume plus user-visible local volumes (D-006)."""
     out: list[DiskUsage] = []
     seen: set[tuple[int, int]] = set()
     for part in psutil.disk_partitions(all=False):
@@ -107,7 +102,7 @@ def list_disks() -> list[DiskUsage]:
         if space is None:
             continue
         total, avail = space
-        if total <= 0 or (total, avail) in seen:  # APFS volumes of one container share their space
+        if total <= 0 or (total, avail) in seen:
             continue
         seen.add((total, avail))
         used_pct = max(0.0, min(100.0, (total - avail) / total * 100))
@@ -116,8 +111,7 @@ def list_disks() -> list[DiskUsage]:
 
 
 def _taskinfo_reader():
-    """Fallback reader: read(pid) -> (cpu seconds, rss bytes) using psutil's C call for
-    proc_pidtaskinfo, checked against the public API; the public API if anything differs."""
+    """Fallback read(pid) -> (cpu seconds, rss bytes), or None if unusable (D-007)."""
     try:
         from psutil import _psosx
         from psutil import _psutil_osx as cext
@@ -135,7 +129,7 @@ def _taskinfo_reader():
         t, m = me.cpu_times(), me.memory_info()
         if abs(cpu - (t.user + t.system)) < 0.5 and abs(rss - m.rss) < 64 * 1024**2:
             return fast
-    except Exception:  # noqa: S110 (the fast reader is unusable here: use psutil)
+    except Exception:  # noqa: S110
         pass
 
     def public(pid: int) -> tuple[float, int]:
@@ -164,21 +158,19 @@ def _is_sysstat(p: psutil.Process) -> bool:
 
 
 class Collector:
-    """Per-process CPU % from CPU-time deltas between calls; one syscall per own process per sample,
-    plus one `ps` run for other users' processes when `system_processes` is on."""
+    """Samples CPU, memory, disks and per-app usage (D-003, D-004)."""
 
     def __init__(self, system_processes: bool = True) -> None:
         self.system_processes = system_processes
         self._read = procinfo.rusage_reader() or _taskinfo_reader()
-        # pid -> [app name, cpu seconds at the previous sample]
         self._procs: dict[int, list] = {}
-        self._denied: set[int] = set()  # other users' processes: read through ps
+        self._denied: set[int] = set()
         self._last_mono = time.monotonic()
         self._last_wall: float | None = None
         self._ncpu = psutil.cpu_count() or 1
         self._disks: list[DiskUsage] = []
         self._disks_at = float("-inf")
-        self._cpu_times = psutil.cpu_times()  # baseline for system CPU %
+        self._cpu_times = psutil.cpu_times()
         self._last_cpu = 0.0
         self._refresh_procs(prime=True)
 
@@ -186,7 +178,8 @@ class Collector:
                  since: float | None, prime: bool) -> None:
         procs = self._procs
         entry = procs.get(pid)
-        if entry is not None and cpu_s < entry[1] - 0.05:  # cpu time went backwards: pid reused
+        pid_reused = entry is not None and cpu_s < entry[1] - 0.05
+        if pid_reused:
             entry = None
         if entry is None:
             info = self._name_of(pid)
@@ -194,8 +187,8 @@ class Collector:
                 return
             name, started = info
             procs[pid] = [name, cpu_s]
-            # Started since the previous sample: all of its CPU time was spent in this interval.
-            cpu = cpu_s / elapsed * 100 if since is not None and started >= since else 0.0
+            started_this_interval = since is not None and started >= since
+            cpu = cpu_s / elapsed * 100 if started_this_interval else 0.0
         else:
             name = entry[0]
             cpu = max(0.0, cpu_s - entry[1]) / elapsed * 100
@@ -226,7 +219,7 @@ class Collector:
             except PermissionError:
                 denied.add(pid)
                 continue
-            except OSError:  # exited since pids() was read
+            except OSError:
                 continue
             self._account(pid, cpu_s, mem, apps, elapsed, since, prime)
         denied &= alive
@@ -234,7 +227,7 @@ class Collector:
             for pid, (cpu_s, rss) in procinfo.ps_sample().items():
                 if pid in denied:
                     self._account(pid, cpu_s, rss, apps, elapsed, since, prime)
-        for pid in self._procs.keys() - alive:  # exited processes
+        for pid in self._procs.keys() - alive:
             del self._procs[pid]
         return apps
 
@@ -256,16 +249,15 @@ class Collector:
 
     def disks(self) -> list[DiskUsage]:
         now = time.monotonic()
-        if now - self._disks_at >= DISK_REFRESH:
+        if now - self._disks_at >= DISK_REFRESH_SECONDS:
             self._disks, self._disks_at = list_disks(), now
         return self._disks
 
     def _system_cpu(self) -> float:
-        """Whole-machine CPU % since the previous sample. Computed here rather than with
-        psutil.cpu_percent(), whose baseline is per thread and shared by every caller."""
+        """Whole-machine CPU % since the previous sample (D-008)."""
         t1, t2 = self._cpu_times, psutil.cpu_times()
         total = sum(t2) - sum(t1)
-        if total <= 0:  # the kernel's counters haven't moved yet (they update about once a second)
+        if total <= 0:
             return self._last_cpu
         self._cpu_times = t2
         busy = total - (t2.idle - t1.idle)

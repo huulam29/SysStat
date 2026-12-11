@@ -17,7 +17,7 @@ def test_sysstat_processes_are_recognised():
     assert collector._is_sysstat(FakeProc(["/x/.venv/bin/python", "-m", "sysstat", "daemon"]))
     assert collector._is_sysstat(FakeProc(["python3", "/Users/me/SysStat/sysstat", "tui"]))
     assert not collector._is_sysstat(FakeProc(["python3", "-m", "http.server"]))
-    assert not collector._is_sysstat(FakeProc(["python3", "manage.py", "sysstat"]))  # only argv[1:3]
+    assert not collector._is_sysstat(FakeProc(["python3", "manage.py", "sysstat"]))
 
 
 def test_proc_usage_measures_own_cpu():
@@ -25,7 +25,7 @@ def test_proc_usage_measures_own_cpu():
     assert u.cpu_percent is None
     end = time.time() + 0.3
     while time.time() < end:
-        pass  # burn CPU
+        pass
     u.update()
     assert u.cpu_percent is not None and u.cpu_percent > 50
     assert u.rss > 0
@@ -38,7 +38,7 @@ def test_collector_cpu_from_deltas():
     while time.time() < end:
         pass
     snap = c.sample()
-    assert snap.apps and max(a.cpu for a in snap.apps) > 20  # this test process shows up busy
+    assert snap.apps and max(a.cpu for a in snap.apps) > 20, "this busy test process shows up"
 
 
 def test_fast_reader_matches_public_api():
@@ -52,4 +52,4 @@ def test_fast_reader_matches_public_api():
     assert abs(cpu - (t.user + t.system)) < 0.5
     assert rss > 0
     with contextlib.suppress(PermissionError):
-        read(1)  # launchd is root-owned
+        read(1)

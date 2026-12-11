@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
-# Remove the launchd agent and the `sysstat` link. Keeps config and history unless --purge is given.
 set -euo pipefail
+
+usage() {
+  echo "usage: $0 [--purge]"
+  echo "Remove the launchd agent and the sysstat link. --purge also deletes config, history and logs."
+}
+
+case "${1:-}" in
+  ""|--purge) ;;
+  -h|--help) usage; exit 0 ;;
+  *) usage >&2; exit 1 ;;
+esac
 
 PROJECT_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

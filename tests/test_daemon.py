@@ -6,8 +6,8 @@ from sysstat.daemon import Monitor
 def test_monitor_records_its_own_usage():
     m = Monitor()
     m.tick()
-    for _ in range(2):  # the first interval (start-up) is not recorded
-        m.last_history = time.time() - 3600  # force a history row on the next tick
+    for _first_interval_is_not_recorded in range(2):
+        m.last_history = time.time() - 3600
         m.tick()
     rows = m.store.self_series(0)
     assert len(rows) == 1
@@ -28,7 +28,8 @@ def test_cleanup_runs_at_most_daily(monkeypatch):
 
     monkeypatch.setattr(m.store, "cleanup", fake_cleanup)
     m.maybe_cleanup(1_000_000.0)
-    m.maybe_cleanup(1_000_000.0 + 3600)  # same day: skipped
+    same_day = 1_000_000.0 + 3600
+    m.maybe_cleanup(same_day)
     m.maybe_cleanup(1_000_000.0 + 86400)
     assert calls == [1_000_000.0, 1_000_000.0 + 86400]
     m.close()
@@ -60,12 +61,12 @@ def test_database_failure_does_not_lose_alert_or_spike(monkeypatch):
 
     monkeypatch.setattr(m.store, "open_spike", failing)
     monkeypatch.setattr(m.store, "add_alert", failing)
-    time.sleep(1.5)  # system CPU counters update about once a second
-    m.tick()  # must not raise
-    assert sent == ["High CPU"]  # notified despite the database
-    monkeypatch.setattr(m.store, "open_spike", real_open)  # storage recovers
+    time.sleep(1.5)
     m.tick()
-    assert len(m.store.spikes(0)) == 1  # the spike is written once it can be
+    assert sent == ["High CPU"], "notified although the database failed"
+    monkeypatch.setattr(m.store, "open_spike", real_open)
+    m.tick()
+    assert len(m.store.spikes(0)) == 1, "the spike is written once storage recovers"
     m.close()
 
 
@@ -132,9 +133,10 @@ def test_run_loop_stops_and_survives_errors(monkeypatch):
 def test_sleep_gap_starts_a_fresh_history_window():
     m = Monitor()
     m.tick()
-    m.last_tick -= 3600  # the Mac slept for an hour
+    slept_an_hour = 3600
+    m.last_tick -= slept_an_hour
     m.tick()
-    assert m.window.n == 1  # samples from before the sleep were not folded into the next row
+    assert m.window.n == 1, "samples from before the sleep are not folded into the next row"
     m.close()
 
 
@@ -147,4 +149,4 @@ def test_running_version_is_reported():
         assert st.running and st.version == __version__
     finally:
         fh.close()
-    assert control.status().version is None  # nothing running
+    assert control.status().version is None

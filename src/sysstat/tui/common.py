@@ -34,12 +34,7 @@ def bar(pct: float, width: int = 30) -> str:
 
 
 def refill(table, rows: list[tuple[str, tuple]]) -> bool:
-    """Replace a DataTable's rows without moving what the user is looking at.
-
-    rows: (key, cells). Nothing happens when the rows are unchanged. Otherwise the row under the
-    cursor is kept selected by key (wherever it now sits) and the scroll position is kept, so a
-    periodic refresh never jumps the list back to the top while someone reads it. Returns True if
-    the table changed."""
+    """Replace a DataTable's rows without moving what the user is looking at (D-030)."""
     if getattr(table, "_sysstat_rows", None) == rows:
         return False
     selected = None
@@ -53,7 +48,6 @@ def refill(table, rows: list[tuple[str, tuple]]) -> bool:
     for key, cells in rows:
         table.add_row(*cells, key=key)
     table._sysstat_rows = rows
-    # The new rows get their size at the next layout; restore the scroll position after it.
     table.call_after_refresh(table.scroll_to, y=scroll_y, animate=False)
     if selected is not None:
         for i, (key, _) in enumerate(rows):
@@ -64,8 +58,7 @@ def refill(table, rows: list[tuple[str, tuple]]) -> bool:
 
 
 def set_column_label(table, key: str, label) -> None:
-    """Change a DataTable column's header text. Textual has no public call for this: the label is
-    replaced on the column, and the table's render caches are cleared so the header is drawn again."""
+    """Change a DataTable column's header text (D-031)."""
     table.columns[key].label = label
     clear = getattr(table, "_clear_caches", None)
     if clear is not None:

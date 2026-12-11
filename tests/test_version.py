@@ -44,7 +44,7 @@ def test_merge_without_a_version_change_bumps_the_patch(repo):
 def test_merge_that_chose_its_version_is_kept(repo):
     base = version.current(repo)
     set_unreleased(repo, "### Added\n\n- Big thing.")
-    version.bump(version.next_version(base, "minor"), date="2027-01-02", root=repo)  # bump-version.sh minor
+    version.bump(version.next_version(base, "minor"), date="2027-01-02", root=repo)
     assert version.plan(base, repo) == "none"
 
 
@@ -70,7 +70,7 @@ def test_bump_moves_entries_and_sets_every_file(repo):
     assert f'name = "sysstat"\nversion = "{new}"' in (repo / "uv.lock").read_text()
     text = (repo / "CHANGELOG.md").read_text()
     assert text.index("## [Unreleased]") < text.index(f"## [{new}] - 2027-01-02") < text.index(f"## [{old}]")
-    assert version.formula_tag(repo) != new  # the formula moves only when a version is released
+    assert version.formula_tag(repo) != new, "the formula moves only when a version is released"
 
 
 def test_bump_without_entries_uses_the_pull_request_title(repo):

@@ -8,16 +8,17 @@ import psutil
 
 from . import procinfo
 
-WINDOW = 60.0  # seconds
-MIN_SPAN = 10.0  # don't report until this much time is covered (start-up work would dominate)
+WINDOW_SECONDS = 60.0
+MIN_SPAN_SECONDS = 10.0
 
 
 class ProcUsage:
-    def __init__(self, pid: int | None = None, window: float = WINDOW, min_span: float = MIN_SPAN) -> None:
+    def __init__(self, pid: int | None = None, window: float = WINDOW_SECONDS,
+                 min_span: float = MIN_SPAN_SECONDS) -> None:
         self.proc = psutil.Process(pid)
         self.window = window
         self.min_span = min_span
-        self._samples: deque[tuple[float, float]] = deque()  # (monotonic time, cpu seconds)
+        self._samples: deque[tuple[float, float]] = deque()
         self.rss = 0
         self.update()
 
@@ -29,7 +30,6 @@ class ProcUsage:
                 rss = self.proc.memory_info().rss
         except (psutil.Error, OSError):
             return False
-        # Footprint, as for every other app; RSS only if it can't be read.
         self.rss = procinfo.footprint(self.proc.pid) or rss
         now = time.monotonic()
         self._samples.append((now, t.user + t.system))

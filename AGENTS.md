@@ -1,25 +1,50 @@
 # Instructions for AI agents
 
 SysStat is a macOS system monitor in Python: a menu bar app (rumps/PyObjC) run by a launchd agent, a
-Textual dashboard, and a SQLite history. Read [README.md](README.md) for what it does and
-[ARCHITECTURE.md](ARCHITECTURE.md) for how and why. macOS only; the main development Mac is Apple
-Silicon.
+Textual dashboard, and a SQLite history. Read [README.md](README.md) for what it does,
+[ARCHITECTURE.md](ARCHITECTURE.md) for how it is built and [DECISIONS.md](DECISIONS.md) for why the code
+is the way it is. macOS only; the main development Mac is Apple Silicon.
 
 ## Commands
 
 ```bash
 uv sync                      # dependencies from uv.lock (never edit uv.lock by hand)
 uv run pytest -q             # the whole suite, ~40 s
-uv run ruff check src tests scripts   # lint; add --fix for the safe automatic fixes
+scripts/lint.sh              # ruff and the comment check; scripts/lint.sh --fix applies ruff's safe fixes
 ./sysstat                    # the dashboard from this checkout
 ./sysstat daemon --headless  # the collector without the menu bar
 ```
 
-Run the tests and ruff before every commit; CI fails a pull request on any lint finding. Tests point config, history and logs at temporary
-folders (`tests/conftest.py`) and stub out notifications; keep it that way: never let a test touch
-`~/.config/sysstat`, `~/Library/Application Support/sysstat`, the real LaunchAgent, or the user's
-running menu bar app. To try the daemon by hand, set `SYSSTAT_CONFIG_DIR`, `SYSSTAT_DATA_DIR` and
-`SYSSTAT_LOG_DIR` to a scratch folder.
+Run the tests and `scripts/lint.sh` before every commit; CI fails a pull request on any test failure or
+lint finding. Tests point config, history and logs at temporary folders (`tests/conftest.py`) and stub
+out notifications; keep it that way: never let a test touch `~/.config/sysstat`,
+`~/Library/Application Support/sysstat`, the real LaunchAgent, or the user's running menu bar app. To
+try the daemon by hand, set `SYSSTAT_CONFIG_DIR`, `SYSSTAT_DATA_DIR` and `SYSSTAT_LOG_DIR` to a scratch
+folder.
+
+## No comments in code; record decisions instead
+
+Don't write comments. Code explains itself; decisions are written down where they can be read as a
+whole (DECISIONS.md, D-001). This holds for Python, shell scripts, the `sysstat` launcher, the GitHub
+workflows, the Homebrew formula and `pyproject.toml`, and `scripts/check_comments.py` enforces it.
+
+- **Make the code say it.** Put the unit in the name (`GRACE_SECONDS`), name a condition
+  (`pid_reused = ...`), extract a function, compute a number from what it means
+  (`int(5 * 60 / INTERVAL_SECONDS)` rather than `150`). In tests, put the point in the assertion
+  message (`assert sent == ["High CPU"], "notified although the database failed"`) or a variable name.
+- **Record the why.** A reason, trade-off, workaround or "don't change this because" goes in
+  DECISIONS.md as a new numbered entry (next free number; never renumber; mark a replaced entry
+  "Superseded by D-0NN"). How the system fits together goes in ARCHITECTURE.md.
+- **Reference it only where the code would look wrong without it:** a trailing `# D-014` or
+  `# see ARCHITECTURE.md §3a`, at most 60 characters, nothing else on the comment.
+- **Docstrings are one line:** what the module, class or function is for. Point to the decision for more
+  (`"""Take the single-instance lock, retrying briefly (D-019)."""`).
+- **Allowed otherwise:** tool pragmas only (`# noqa: CODE`, `# type: ignore[...]`, `# pragma: ...`,
+  `# fmt: ...`, `# shellcheck disable=...`) and a shebang. A pragma carries no explanation; its reason
+  goes in DECISIONS.md (D-002 lists the lint exceptions).
+- **Help text is code:** a script explains its usage by printing it (`usage()` with `-h`/`--help`), not
+  with a header comment.
+- Don't commit commented-out code, TODO notes or section dividers.
 
 ## Every change
 
@@ -30,8 +55,8 @@ running menu bar app. To try the daemon by hand, set `SYSSTAT_CONFIG_DIR`, `SYSS
 - **Add a changelog entry** under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md), grouped as Added,
   Changed, Fixed (Keep a Changelog), written for users: what changed and why it matters. If two
   branches both add entries, keep both when resolving the conflict.
-- **Update the docs** the change affects: README.md for behaviour users see, ARCHITECTURE.md for
-  design decisions and their reasons.
+- **Update the docs** the change affects: README.md for behaviour users see, ARCHITECTURE.md for the
+  design, DECISIONS.md for every decision the change makes or replaces.
 - Add or update tests for the behaviour you change; a bug fix gets a test that fails without it.
 
 ## Versions and releases (don't do CI's job)
@@ -56,39 +81,35 @@ running menu bar app. To try the daemon by hand, set `SYSSTAT_CONFIG_DIR`, `SYSS
 - **Logging:** don't log routine, successful polling or per-tick work at INFO (it buries what
   matters). Log start/stop, alerts, state changes, warnings and errors; per-tick detail goes to DEBUG
   (`SYSSTAT_DEBUG=1`).
-- **The menu bar's main thread only draws.** Sampling, alert evaluation and database work run on the
-  monitor thread; AppKit calls from it go through `PyObjCTools.AppHelper.callAfter`.
+- **The menu bar's main thread only draws** (D-015). Sampling, alert evaluation and database work run on
+  the monitor thread; AppKit calls from it go through `PyObjCTools.AppHelper.callAfter`.
 - **Stay light:** SysStat must not be one of the things it reports. Measure CPU and memory before and
   after anything that runs every tick (README, "Staying out of the way").
-- **A delivered alert beats a stored one:** notify first, then write; a database error must never
+- **A delivered alert beats a stored one** (D-014): notify first, then write; a database error must never
   cost an alert.
-- **Dashboard tables keep their place:** refresh them with `tui/common.py`'s `refill()`, which keeps
-  the selected row and scroll position; a view that polls must not move while the user reads it.
-- **Settings** are validated against `config.LIMITS`; add a limit for any new number.
+- **Dashboard tables keep their place** (D-030): refresh them with `tui/common.py`'s `refill()`; a view
+  that polls must not move while the user reads it.
+- **Settings** are validated against `config.LIMITS` (D-028); add a limit for any new number.
 - Processes: never quit, signal or change anything outside SysStat without the user confirming it in
-  the UI (see `proccontrol.py` and its protections).
+  the UI (ARCHITECTURE.md §6.1).
 
 ## Lint rules
 
-The rules are in `pyproject.toml` under `[tool.ruff]`: pyflakes, pycodestyle (lines up to 120), import
-order, bugbear, pyupgrade (Python 3.11+), simplifications, performance, naming, pytest style, asyncio
-pitfalls, bandit security checks and pylint's error and warning checks. Fix what ruff reports; don't
-silence it. When a finding is a deliberate exception, put `# noqa: CODE (reason)` on that line, with the
-reason, as the code already does (Objective-C selector names, SQL built from a fixed list of
-table names). Change the rule list in `pyproject.toml` only when the user agrees, and add a comment for
-every rule that is ignored. Formatting (`ruff format`) is not enforced.
+Ruff, configured in `pyproject.toml` under `[tool.ruff]`; the chosen families and every ignored rule are
+explained in D-002. Fix what ruff reports; don't silence it. A deliberate exception gets a bare
+`# noqa: CODE` on its line and a line in D-002 saying why. Change the rule list only when the user
+agrees, and record the change in D-002. Formatting (`ruff format`) is not enforced.
 
 ## CI
 
-`.github/workflows/ci.yml`: tests on Intel macOS (fast to start), ruff, shellcheck and a dependency audit on every pull
-request; the Homebrew install check only when packaging files change (formula, `pyproject.toml`,
-`uv.lock`, the `sysstat` launcher, `paths.py`, the CLI entry points, the version scripts, the workflow),
-before every release, and weekly. Then, on main only, the version and release jobs; a plain merge never
-waits for the Homebrew check. If you add a file the
-installed app depends on in a new way, add it to the `changes` job's list. Homebrew jobs must stay on
-Apple Silicon: Homebrew has no prebuilt packages for Intel, so an install there compiles Rust and LLVM
-(30+ minutes). In tests, wait for the state you assert (`_until` in `tests/test_tui.py`), including
-focus, which Textual moves a moment after the code asks: CI machines are slower than yours.
-`apple-silicon.yml` runs the tests
-on Apple Silicon weekly. A red CI that is "not acquired by Runner" or "higher priority waiting request"
-is a runner problem, not a test failure: re-run it.
+`.github/workflows/ci.yml` runs on every pull request: tests on Intel macOS (fast to start), lint (ruff
+and the comment check), shellcheck and a dependency audit. The Homebrew install check runs only when
+packaging files change (formula, `pyproject.toml`, `uv.lock`, the `sysstat` launcher, `paths.py`, the CLI
+entry points, the version scripts, the workflow), before every release, and weekly; if you add a file the
+installed app depends on in a new way, add it to the `changes` job's list. Then, on main only, the version
+and release jobs; a plain merge never waits for the Homebrew check. Homebrew jobs stay on Apple Silicon
+(D-037). `apple-silicon.yml` runs the tests on Apple Silicon weekly.
+
+In tests, wait for the state you assert (`_until` in `tests/test_tui.py`), including focus (D-041): CI
+machines are slower than yours. A red CI that is "not acquired by Runner" or "higher priority waiting
+request" is a runner problem, not a test failure: re-run it.

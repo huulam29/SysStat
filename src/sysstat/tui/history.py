@@ -1,5 +1,4 @@
-"""History tab: CPU/memory charts for 1h/24h/7d, spike events, per-app ranking, and a time cursor
-that shows which apps were on top at any recorded moment."""
+"""History tab: CPU and memory charts, spikes, app rankings and a time cursor."""
 from __future__ import annotations
 
 import time
@@ -38,10 +37,7 @@ class Chart(PlotextPlot):
 
 
 def _bucket_max(rows, n: int, cols: tuple[str, ...]) -> list[tuple]:
-    """(ts, *cols) with at most n points; each point is the max of its bucket so spikes stay visible.
-
-    A point's ts is that of the row with the bucket's highest first column (CPU), so looking up
-    "apps at this point" finds the apps of the peak that is drawn, not of a quiet row next to it."""
+    """At most n points of (ts, *cols), each its bucket's maximum (D-032)."""
     if len(rows) <= n:
         return [(r["ts"], *(r[c] for c in cols)) for r in rows]
     size = len(rows) / n
@@ -88,12 +84,11 @@ class HistoryView(Vertical):
         self.range = RANGES[1][1]
         self.points: list[tuple[float, float, float]] = []
         self.cursor = -1
-        self.cursor_ts: float | None = None  # the moment under the cursor; None = follow the latest
+        self.cursor_ts: float | None = None
         self.spike_list: list[Spike] = []
         self.rank_kind = "cpu"
 
     def compose(self) -> ComposeResult:
-        # Top row: range selector, status, Details (right). Then the chart and tables, full width.
         with Horizontal(id="hist-top"):
             yield Select([(label, sec) for label, sec in RANGES], value=self.range, allow_blank=False,
                          id="hist-range")
@@ -124,7 +119,7 @@ class HistoryView(Vertical):
         self.set_interval(30, self._tick)
 
     def _tick(self) -> None:
-        if self.is_on_screen:  # don't query the database for a hidden tab
+        if self.is_on_screen:
             self.load()
 
     def on_shown(self) -> None:
@@ -139,12 +134,10 @@ class HistoryView(Vertical):
     def action_reload(self) -> None:
         self.load()
 
-    # ---- data -----------------------------------------------------------------
     def load(self) -> None:
         since = time.time() - self.range
         rows = self.store.samples(since)
         self.points = _bucket_max(rows, MAX_POINTS, ("cpu", "mem_pct"))
-        # The cursor is a moment in time, not a position: new rows arriving must not move it.
         if self.cursor_ts is None or not self.points or self.cursor_ts < self.points[0][0]:
             self.cursor_ts = None
             self.cursor = len(self.points) - 1
@@ -184,7 +177,7 @@ class HistoryView(Vertical):
         plt.plot(xs, [p[3] / 1024**2 for p in pts], label="Menu bar app memory MB", color="magenta", yside="right")
         fmt = "%H:%M" if self.range <= 86400 else "%a %H:%M"
         ticks = [xs[0] + (xs[-1] - xs[0]) * i / 5 for i in range(6)] if len(xs) > 1 else xs
-        plt.xticks(ticks, [time.strftime(fmt, time.localtime(t)) for t in ticks])
+        plt.xticks(ticks, [time.strftime(fmt, time.localtime(t)) for t in ticks])  # D-032
         plt.ylim(0, max(1.0, max(max(p[1], p[2]) for p in pts) * 1.2))
         chart.refresh()
 
@@ -210,14 +203,13 @@ class HistoryView(Vertical):
             plt.title("No data in this range")
             chart.refresh()
             return
-        # Numeric x with our own tick labels: plotext's date parsing ignores the local timezone.
         fmt = "%H:%M" if self.range <= 86400 else "%a %H:%M"
         xs = [p[0] for p in self.points]
         plt.plot(xs, [p[1] for p in self.points], label="CPU %", color="cyan")
         plt.plot(xs, [p[2] for p in self.points], label="Memory %", color="magenta")
         n_ticks = 6
         ticks = [xs[0] + (xs[-1] - xs[0]) * i / (n_ticks - 1) for i in range(n_ticks)] if len(xs) > 1 else xs
-        plt.xticks(ticks, [time.strftime(fmt, time.localtime(t)) for t in ticks])
+        plt.xticks(ticks, [time.strftime(fmt, time.localtime(t)) for t in ticks])  # D-032
         plt.ylim(0, 100)
         if 0 <= self.cursor < len(xs):
             plt.vline(xs[self.cursor], "yellow")
@@ -284,8 +276,6 @@ class HistoryView(Vertical):
                 self.app.open_app_history(sp.scope, self.range)
 
     def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
-        # React only to the user: ignore highlights from a refill (the table isn't focused then, or the
-        # event is stale because the selection was restored to another row since it was posted).
         table = event.data_table
         if (table.id == "spikes" and event.row_key is not None and table.has_focus
                 and event.cursor_row == table.cursor_row):

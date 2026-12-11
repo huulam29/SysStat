@@ -1,24 +1,5 @@
 #!/usr/bin/env python3
-"""SysStat's version: read it, pick the next one, and write it everywhere it lives.
-
-Used by scripts/bump-version.sh (a pull request that sets its own version) and by CI after each merge
-to main (see .github/workflows/ci.yml, jobs `version` and `release`).
-
-  version.py current                     print the version in pyproject.toml
-  version.py next patch|minor|major      print the version after the current one
-  version.py plan BASE_VERSION           after a merge: what CI should do, given the version on main
-                                         before the merge. Prints "bump X.Y.Z" or "none".
-  version.py bump X.Y.Z [--entry TEXT]   move CHANGELOG.md's Unreleased entries into a dated X.Y.Z
-                                         section (TEXT becomes the entry if there are none) and set
-                                         X.Y.Z in pyproject.toml and uv.lock
-  version.py formula-tag                 print the version the Homebrew formula installs
-  version.py set-formula X.Y.Z           make the formula install tag vX.Y.Z (done when releasing)
-
-Rules for a merge (`plan`):
-  - the pull request changed the version  -> it chose its own; only move leftover Unreleased
-                                             entries into it if it has no section yet
-  - it didn't                             -> next patch version
-"""
+"""Read, choose and write SysStat's version (pyproject, uv.lock, changelog, formula)."""
 from __future__ import annotations
 
 import datetime as _dt
@@ -29,6 +10,15 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+USAGE = """\
+usage:
+  version.py current                     print the version in pyproject.toml
+  version.py next patch|minor|major      print the version after the current one
+  version.py plan BASE_VERSION           after a merge: "bump X.Y.Z" or "none", given main's version before it
+  version.py bump X.Y.Z [--entry TEXT]   move Unreleased into a dated X.Y.Z section (TEXT if it is empty)
+                                         and set X.Y.Z in pyproject.toml and uv.lock
+  version.py formula-tag                 print the version the Homebrew formula installs
+  version.py set-formula X.Y.Z           make the formula install tag vX.Y.Z (when releasing)"""
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import changelog  # noqa: E402
 
@@ -79,7 +69,7 @@ def plan(base: str, root: Path = ROOT) -> str:
         if parse(head) <= parse(base):
             raise SystemExit(f"the merge moved the version back, from {base} to {head}")
         if f"## [{head}]" not in text:
-            return f"bump {head}"  # set by hand, entries not moved yet: finish the job
+            return f"bump {head}"
         return "none"
     return f"bump {next_version(head, 'patch')}"
 
@@ -108,7 +98,7 @@ def bump(version: str, entry: str | None = None, date: str | None = None, root: 
         if n != 1:
             raise SystemExit("uv.lock: could not find the sysstat package entry")
         lock.write_text(new_lock)
-        if shutil.which("uv"):  # confirm the lock is still consistent (no network needed for this)
+        if shutil.which("uv"):
             subprocess.run(["uv", "lock", "--check", "--offline", "-q"], cwd=root, check=True)
     return notes
 
@@ -137,7 +127,7 @@ def main(argv: list[str]) -> int:
             entry = args[i + 1] if i + 1 < len(args) else None
             args = args[:i] + args[i + 2:]
         if len(args) != 1:
-            print(__doc__, file=sys.stderr)
+            print(USAGE, file=sys.stderr)
             return 2
         print(bump(args[0], entry))
     elif cmd == "formula-tag" and not args:
@@ -145,7 +135,7 @@ def main(argv: list[str]) -> int:
     elif cmd == "set-formula" and len(args) == 1:
         set_formula(args[0])
     else:
-        print(__doc__, file=sys.stderr)
+        print(USAGE, file=sys.stderr)
         return 2
     return 0
 

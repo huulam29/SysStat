@@ -32,21 +32,21 @@ def test_dip_resets_sustain_timer():
 def test_cooldown_and_spike_close():
     e, c = Engine(), cfg()
     alerts = [t for t in range(0, 101, 5) if e.evaluate(snap(t, cpu=95), c).alerts]
-    assert alerts == [30]  # then quiet: in cooldown
-    # Below the threshold: the spike stays open for CLEAR_AFTER (a dip), then ends when it first dropped.
+    assert alerts == [30], "one alert, then quiet during the cooldown"
     assert not e.evaluate(snap(105, cpu=20), c).spikes
     assert not e.evaluate(snap(110, cpu=20), c).spikes
     res = e.evaluate(snap(115, cpu=20), c)
     assert [(s.action, s.ts) for s in res.spikes] == [("close", 105)]
     alerts = [t for t in range(120, 731, 5) if e.evaluate(snap(t, cpu=95), c).alerts]
-    assert alerts == [630]  # cooldown (600 s after the first alert) passed
+    assert alerts == [630], "alerts again once the 600 s cooldown has passed"
 
 
 def test_short_dip_keeps_one_spike():
     e, c = Engine(), cfg()
     for t in range(0, 41, 5):
         e.evaluate(snap(t, cpu=95), c)
-    e.evaluate(snap(45, cpu=80), c)  # one sample just below
+    one_sample_just_below = snap(45, cpu=80)
+    e.evaluate(one_sample_just_below, c)
     res = e.evaluate(snap(50, cpu=95), c)
     assert [s.action for s in res.spikes] == ["update"]
 
@@ -55,10 +55,11 @@ def test_sleep_ends_spikes_at_last_sample():
     e, c = Engine(), cfg()
     for t in range(0, 41, 5):
         e.evaluate(snap(t, cpu=95), c)
-    res = e.evaluate(snap(8 * 3600, cpu=95), c)  # woke up 8 hours later, still busy
+    woke_up_still_busy = snap(8 * 3600, cpu=95)
+    res = e.evaluate(woke_up_still_busy, c)
     actions = [(s.action, s.ts) for s in res.spikes]
-    assert ("close", 40) in actions  # the old spike ends where measuring stopped
-    assert not any(a == "open" for a, _ in actions)  # a new one needs its own sustained breach
+    assert ("close", 40) in actions, "the old spike ends where measuring stopped"
+    assert not any(a == "open" for a, _ in actions), "a new spike needs its own sustained breach"
 
 
 def test_unattributed_cpu_never_triggers_app_rules():
@@ -110,7 +111,6 @@ def test_per_app_cpu_and_memory():
     res = e.evaluate(snap(30, apps=apps), c)
     got = {(a.rule, a.scope) for a in res.alerts}
     assert got == {("app_cpu", "yes"), ("app_memory_gb", "Chrome")}
-    # App quits: its spike closes (after the CLEAR_AFTER grace).
     rest = [AppUsage("Chrome", 5.0, 6 * GB, 20)]
     e.evaluate(snap(35, apps=rest), c)
     res = e.evaluate(snap(45, apps=rest), c)

@@ -1,14 +1,4 @@
-"""Alert cards: alerts that stay on screen until dismissed.
-
-macOS shows `osascript` notifications as banners from "Script Editor" that vanish after about five
-seconds, and an unsigned script can't ask for the persistent "Alerts" style. So the menu bar app
-draws its own cards: small floating panels at the top right of the main screen, newest on top, that
-stay until "Dismiss" (or "Open dashboard") is clicked. They don't take focus from the app you are
-using. A repeat of the same alert (same rule and scope) updates its card instead of adding another.
-
-Everything here runs on the AppKit main thread; the monitor thread hands alerts over with
-`PyObjCTools.AppHelper.callAfter`.
-"""
+"""Alert cards: alerts that stay on screen until dismissed (D-023)."""
 from __future__ import annotations
 
 import logging
@@ -18,16 +8,15 @@ from collections.abc import Callable
 log = logging.getLogger(__name__)
 
 WIDTH = 360.0
-MARGIN = 12.0  # from the screen's right and top edges (below the menu bar)
-GAP = 8.0  # between cards
-PAD = 14.0  # inside a card
-MAX_CARDS = 4  # beyond this the oldest card closes; it stays in the menu's Recent alerts
+SCREEN_MARGIN = 12.0
+CARD_GAP = 8.0
+CARD_PADDING = 14.0
+MAX_CARDS = 4
 
 
 def stack_frames(visible: tuple[float, float, float, float], heights: list[float],
-                 width: float = WIDTH, margin: float = MARGIN, gap: float = GAP) -> list[tuple]:
-    """Frames (x, y, w, h) for cards stacked down from the top right of `visible` (AppKit
-    coordinates: origin at the bottom left), first card on top."""
+                 width: float = WIDTH, margin: float = SCREEN_MARGIN, gap: float = CARD_GAP) -> list[tuple]:
+    """Frames (x, y, w, h) for cards stacked down from the top right of `visible`, first on top."""
     vx, vy, vw, vh = visible
     x = vx + vw - width - margin
     top = vy + vh - margin
@@ -51,12 +40,12 @@ def _target_class():
         from AppKit import NSObject
 
         class SysStatCardTarget(NSObject):
-            owner = None  # the Cards instance
+            owner = None
 
             def dismiss_(self, sender):
                 self.owner._close_panel_of(sender)
 
-            def openDashboard_(self, sender):  # noqa: N802 (Objective-C selector name)
+            def openDashboard_(self, sender):  # noqa: N802
                 self.owner._close_panel_of(sender)
                 try:
                     self.owner._open_dashboard()
@@ -72,11 +61,10 @@ class Cards:
 
     def __init__(self, open_dashboard: Callable[[], None]) -> None:
         self._open_dashboard = open_dashboard
-        self._cards: list[dict] = []  # newest first: {"key", "panel", "count"}
+        self._cards: list[dict] = []
         self._target = _target_class().alloc().init()
         self._target.owner = self
 
-    # -- public ---------------------------------------------------------------------------------
 
     def show(self, key: tuple, title: str, message: str, ts: float) -> None:
         old = next((c for c in self._cards if c["key"] == key), None)
@@ -103,7 +91,6 @@ class Cards:
     def count(self) -> int:
         return len(self._cards)
 
-    # -- internals ------------------------------------------------------------------------------
 
     def _close_panel_of(self, sender) -> None:
         win = sender.window()
@@ -120,7 +107,7 @@ class Cards:
         screens = NSScreen.screens()
         if not screens:
             return
-        vis = screens[0].visibleFrame()  # the screen with the menu bar
+        vis = screens[0].visibleFrame()
         heights = [c["panel"].frame().size.height for c in self._cards]
         frames = stack_frames((vis.origin.x, vis.origin.y, vis.size.width, vis.size.height), heights)
         for c, (x, y, w, h) in zip(self._cards, frames, strict=True):
@@ -144,8 +131,8 @@ class Cards:
         borderless, nonactivating = 0, 1 << 7
         all_spaces, stationary, fullscreen_aux = 1 << 0, 1 << 4, 1 << 8
         icon = 20.0
-        text_x = PAD + icon + 10
-        text_w = WIDTH - text_x - PAD
+        text_x = CARD_PADDING + icon + 10
+        text_w = WIDTH - text_x - CARD_PADDING
 
         def label(text: str, font, color=None, wrap: bool = False):
             f = NSTextField.labelWithString_(text)
@@ -158,7 +145,7 @@ class Cards:
                 f.cell().setWraps_(True)
                 f.setMaximumNumberOfLines_(0)
                 f.setPreferredMaxLayoutWidth_(text_w)
-            f.setSelectable_(True)  # so the text can be copied
+            f.setSelectable_(True)
             return f
 
         title_f = label(title, NSFont.boldSystemFontOfSize_(13))
@@ -166,7 +153,7 @@ class Cards:
         msg_f = label(message, NSFont.systemFontOfSize_(12), wrap=True)
         msg_h = msg_f.cell().cellSizeForBounds_(((0, 0), (text_w, 10_000))).height
         title_h, button_h = 18.0, 24.0
-        height = PAD + title_h + 6 + msg_h + 12 + button_h + PAD
+        height = CARD_PADDING + title_h + 6 + msg_h + 12 + button_h + CARD_PADDING
 
         panel = NSPanel.alloc().initWithContentRect_styleMask_backing_defer_(
             ((0, 0), (WIDTH, height)), borderless | nonactivating, NSBackingStoreBuffered, False)
@@ -176,29 +163,29 @@ class Cards:
         panel.setOpaque_(False)
         panel.setBackgroundColor_(NSColor.clearColor())
         panel.setHasShadow_(True)
-        panel.setFloatingPanel_(True)  # above normal windows, below menus and system UI
+        panel.setFloatingPanel_(True)
         panel.setBecomesKeyOnlyIfNeeded_(True)
 
         bg = NSVisualEffectView.alloc().initWithFrame_(((0, 0), (WIDTH, height)))
-        bg.setMaterial_(6)  # NSVisualEffectMaterialPopover: follows light and dark mode
-        bg.setBlendingMode_(0)  # behind window
-        bg.setState_(1)  # always active, even though the app isn't
+        bg.setMaterial_(6)
+        bg.setBlendingMode_(0)
+        bg.setState_(1)
         bg.setWantsLayer_(True)
         bg.layer().setCornerRadius_(12.0)
         bg.layer().setMasksToBounds_(True)
         panel.setContentView_(bg)
 
-        y_top = height - PAD
+        y_top = height - CARD_PADDING
         img = NSImage.imageWithSystemSymbolName_accessibilityDescription_("exclamationmark.triangle.fill", "Alert")
         if img is not None:
-            iv = NSImageView.alloc().initWithFrame_(((PAD, y_top - icon), (icon, icon)))
+            iv = NSImageView.alloc().initWithFrame_(((CARD_PADDING, y_top - icon), (icon, icon)))
             iv.setImage_(img)
             iv.setContentTintColor_(NSColor.systemOrangeColor())
             bg.addSubview_(iv)
         when_w = 64.0
         title_f.setFrame_(((text_x, y_top - title_h), (text_w - when_w, title_h)))
-        when_f.setFrame_(((WIDTH - PAD - when_w, y_top - title_h), (when_w, title_h)))
-        when_f.setAlignment_(2)  # right
+        when_f.setFrame_(((WIDTH - CARD_PADDING - when_w, y_top - title_h), (when_w, title_h)))
+        when_f.setAlignment_(2)
         msg_f.setFrame_(((text_x, y_top - title_h - 6 - msg_h), (text_w, msg_h)))
         for v in (title_f, when_f, msg_f):
             bg.addSubview_(v)
@@ -208,12 +195,12 @@ class Cards:
             b.setBezelStyle_(NSBezelStyleRounded)
             b.sizeToFit()
             w = b.frame().size.width
-            b.setFrame_(((x_right - w, PAD), (w, button_h)))
+            b.setFrame_(((x_right - w, CARD_PADDING), (w, button_h)))
             if default:
                 b.setKeyEquivalent_("\r")
             bg.addSubview_(b)
             return w
 
-        w = button("Dismiss", "dismiss:", WIDTH - PAD, default=True)
-        button("Open dashboard", "openDashboard:", WIDTH - PAD - w - 8)
+        w = button("Dismiss", "dismiss:", WIDTH - CARD_PADDING, default=True)
+        button("Open dashboard", "openDashboard:", WIDTH - CARD_PADDING - w - 8)
         return panel

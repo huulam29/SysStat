@@ -51,7 +51,7 @@ def test_force_quit_when_quit_is_ignored(sleeper):
     plan = proccontrol.plan(sleeper.name)
     proccontrol.request_quit(plan)
     left = proccontrol.wait_gone(plan, 1.0)
-    assert [x.pid for x in left] == [p.pid] and p.poll() is None  # still running: Force Quit is offered
+    assert [x.pid for x in left] == [p.pid] and p.poll() is None
     assert proccontrol.force_quit(plan) == 1
     assert p.wait(5) == -9
     assert proccontrol.alive(plan) == []
@@ -65,7 +65,7 @@ def test_reused_pid_is_never_signalled(sleeper):
     assert proccontrol.alive(plan) == []
     assert proccontrol.force_quit(plan) == 0
     time.sleep(0.2)
-    assert p.poll() is None  # the process now at that pid was left alone
+    assert p.poll() is None, "the process now at that pid is left alone"
 
 
 def test_actions_are_recorded_and_pruned(tmp_path):
@@ -82,8 +82,8 @@ def test_actions_are_recorded_and_pruned(tmp_path):
 
 def test_actions_on_a_database_from_before_schema_2(tmp_path):
     path = tmp_path / "old.db"
-    sqlite3.connect(path).close()  # no process_actions table
+    sqlite3.connect(path).close()
     view = Store(path, readonly=True)
     assert view.process_actions(0) == []
-    record_process_action(path, "Foo", "quit", [1], "ended")  # the dashboard creates the table
+    record_process_action(path, "Foo", "quit", [1], "ended")
     assert len(view.process_actions(0)) == 1

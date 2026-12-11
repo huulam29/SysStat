@@ -1,7 +1,4 @@
-"""Start, stop and inspect the menu bar app, and turn start-at-login (launchd agent) on or off.
-
-Functions return a message for the caller (CLI prints it, the dashboard shows it).
-"""
+"""Start, stop and inspect the menu bar app, and turn start-at-login on or off."""
 from __future__ import annotations
 
 import fcntl
@@ -19,14 +16,14 @@ from . import paths
 class Status:
     running: bool
     pid: int | None
-    started: float | None  # epoch seconds, if known
-    login_enabled: bool  # LaunchAgent plist installed
-    managed_by_launchd: bool  # the running process was started by launchd
-    version: str | None = None  # the running daemon's version, if known
+    started: float | None
+    login_enabled: bool
+    managed_by_launchd: bool
+    version: str | None = None
 
 
 def _launchctl(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["launchctl", *args], capture_output=True, text=True, check=False)  # callers read returncode
+    return subprocess.run(["launchctl", *args], capture_output=True, text=True, check=False)
 
 
 def _domain() -> str:
@@ -99,7 +96,7 @@ def _running_version() -> str | None:
     try:
         return (paths.data_dir() / "daemon.version").read_text().strip() or None
     except OSError:
-        return None  # started by a version before 0.2.0
+        return None
 
 
 def _spawn_detached() -> None:
@@ -123,7 +120,7 @@ def start() -> tuple[bool, str]:
     if is_running():
         return True, "SysStat is already running in the menu bar."
     if paths.agent_plist().exists():
-        if _launchctl("print", _target()).returncode != 0:  # installed but not loaded
+        if _launchctl("print", _target()).returncode != 0:
             _launchctl("bootstrap", _domain(), str(paths.agent_plist()))
         if _launchctl("kickstart", _target()).returncode != 0:
             _spawn_detached()
@@ -139,7 +136,6 @@ def stop() -> tuple[bool, str]:
     if pid is None:
         return True, "SysStat is not running."
     try:
-        # The daemon exits cleanly on SIGTERM, so launchd does not restart it.
         os.kill(pid, signal.SIGTERM)
     except ProcessLookupError:
         pass
@@ -155,12 +151,9 @@ def _write_plist() -> None:
         "Label": paths.AGENT_LABEL,
         "ProgramArguments": [str(paths.launcher()), "daemon", "--log-file"],
         "RunAtLoad": True,
-        # Restart after a crash, but not after "Quit SysStat" or Stop (clean exit).
         "KeepAlive": {"SuccessfulExit": False},
-        # If it keeps failing at start-up, retry every 30 s instead of launchd's default 10 s.
         "ThrottleInterval": 30,
         "LimitLoadToSessionType": "Aqua",
-        # Standard (not Interactive) lets macOS throttle us under load; the daemon also lowers its own QoS.
         "ProcessType": "Standard",
         "StandardOutPath": str(paths.log_dir() / "stdout.log"),
         "StandardErrorPath": str(paths.log_dir() / "stderr.log"),
@@ -176,8 +169,8 @@ def enable_login() -> tuple[bool, str]:
     """Install the LaunchAgent. Loading it also starts the app now (RunAtLoad)."""
     was_running = is_running()
     if was_running:
-        stop()  # hand the running copy over to launchd so there is only one
-    _launchctl("bootout", _target())  # ignore "not loaded"
+        stop()
+    _launchctl("bootout", _target())
     _write_plist()
     res = _launchctl("bootstrap", _domain(), str(paths.agent_plist()))
     if res.returncode != 0:
@@ -191,7 +184,7 @@ def enable_login() -> tuple[bool, str]:
 def disable_login() -> tuple[bool, str]:
     """Remove the LaunchAgent. A running app keeps running for this session."""
     st = status()
-    _launchctl("bootout", _target())  # stops the copy launchd started, if any
+    _launchctl("bootout", _target())
     if paths.agent_plist().exists():
         paths.agent_plist().unlink()
     if st.managed_by_launchd:

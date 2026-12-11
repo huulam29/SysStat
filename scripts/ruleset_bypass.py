@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Used by setup-release-bot.sh: print a ruleset (as GET returns it) ready to PUT back, with deploy keys
-added to its bypass list. Exits 1 (printing nothing) if deploy keys can already bypass it."""
+"""Print a GitHub ruleset ready to PUT back with deploy keys allowed to bypass it."""
 import json
 import sys
 
