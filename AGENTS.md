@@ -45,6 +45,10 @@ running menu bar app. To try the daemon by hand, set `SYSSTAT_CONFIG_DIR`, `SYSS
 - **Releasing is the user's decision.** A pull request is released after the merge only if it has the
   `release` label; add it only when the user asks for a release. Don't create tags or GitHub releases
   by hand.
+- **Leave the release bot alone.** Its commits on main (`Version X.Y.Z [skip ci]`,
+  `Formula: sysstat X.Y.Z [skip ci]`, trailer `Release-Bot: yes`) mark where versions start: don't
+  edit, revert or imitate them. Don't touch the deploy key, the `RELEASE_DEPLOY_KEY` secret, the
+  repository's rulesets, or re-run `scripts/setup-release-bot.sh` unless the user asks.
 - Details: README.md, "Versions and releases"; ARCHITECTURE.md, section 3a.
 
 ## Code conventions
