@@ -1,4 +1,8 @@
 # spike-log
+I create this project to solve 2 main issue:
+- When Mac storage is full, the native alert shows `disk almost full` is too late. At the time I see
+the alert, the system is frozen. 
+- I want to see which app or service has been spiking my CPU, memory, disk constantly in last couple days
 
 A Mac slows down, its fans spin up, or memory runs out, and by the time you look, whatever caused it
 is gone. spike-log is a small macOS menu bar app that keeps watching so you don't have to: it alerts
