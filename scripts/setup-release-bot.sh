@@ -22,6 +22,7 @@ esac
 cd "$(dirname "$0")/.."
 
 TITLE="spike-log release bot (CI)"
+OLD_TITLE="SysStat release bot (CI)"
 REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner)"
 echo "Repository: $REPO"
 
@@ -29,7 +30,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 ssh-keygen -q -t ed25519 -N "" -C "spike-log-release-bot" -f "$TMP/key"
 
-for id in $(gh api "repos/$REPO/keys" -q ".[] | select(.title == \"$TITLE\") | .id"); do
+for id in $(gh api "repos/$REPO/keys" -q ".[] | select(.title == \"$TITLE\" or .title == \"$OLD_TITLE\") | .id"); do
   gh api -X DELETE "repos/$REPO/keys/$id" >/dev/null
   echo "Removed the previous release bot key ($id)."
 done

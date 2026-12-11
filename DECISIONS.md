@@ -332,4 +332,7 @@ app is still running (started by hand, not by launchd), the history stays where 
 to quit it, so a live database is never moved. It does nothing when any `SPIKE_LOG_*_DIR` override is set
 (tests, CI, the formula's test). `formula_renames.json` lets `brew upgrade` replace `sysstat` with
 `spike-log`, and `install.sh` removes the old `~/.local/bin/sysstat` link once its target is gone.
-Version 0.3.0 marks the rename. Old changelog sections keep the old name: they describe those releases.
+`scripts/setup-release-bot.sh` also
+replaces the deploy key under its old title. Until the release job points the formula at v0.3.0, it still
+installs v0.2.0, which has no `spike-log` command, so this pull request must be released (it has the
+`release` label) and Homebrew users upgrade after that. Version 0.3.0 marks the rename. Old changelog sections keep the old name: they describe those releases.

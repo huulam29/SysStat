@@ -27,6 +27,9 @@ class SpikeLog < Formula
       Open the dashboard:
         spike-log
 
+      Coming from sysstat? Run spike-log once: it moves your settings, history
+      and start at login over from sysstat, and stops the old menu bar app.
+
       The menu bar app (alerts and history) is not started automatically.
       Start it, and turn on start at login, from the dashboard's "Menu bar" tab, or:
         spike-log start

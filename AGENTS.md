@@ -11,8 +11,8 @@ is the way it is. macOS only; the main development Mac is Apple Silicon.
 uv sync                      # dependencies from uv.lock (never edit uv.lock by hand)
 uv run pytest -q             # the whole suite, ~40 s
 scripts/lint.sh              # ruff and the comment check; scripts/lint.sh --fix applies ruff's safe fixes
-./spike-log                    # the dashboard from this checkout
-./spike-log daemon --headless  # the collector without the menu bar
+./spike-log                  # the dashboard from this checkout
+./spike-log daemon --headless # the collector without the menu bar
 ```
 
 Run the tests and `scripts/lint.sh` before every commit; CI fails a pull request on any test failure or
