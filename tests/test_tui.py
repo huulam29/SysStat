@@ -125,3 +125,158 @@ async def test_enter_opens_app_history(tmp_path):
         await pilot.pause()
         assert not isinstance(app.screen, AppHistoryScreen)
         assert app.query_one(TabbedContent).active == "alerts"
+
+
+MB = 1024**2
+
+
+async def test_details_at_a_zoomed_out_peak_name_the_peak_apps(tmp_path):
+    from sysstat.collector import AppUsage
+
+    st = Store(tmp_path / "h.db")
+    st.db.execute("PRAGMA synchronous=OFF")
+    now = time.time()
+    n = 2880  # 24 h of 30 s rows: the 24 h view draws buckets of 7.2 rows
+    peak_row = int(200 * n / 400) + 1  # inside a bucket, not its last row
+    for i in range(n):
+        ts = now - 86400 + 15 + i * 30
+        if i == peak_row:
+            apps = [AppUsage("Culprit", 700.0, 100 * MB, 1), AppUsage("Bystander", 5.0, 100 * MB, 1)]
+            st.add_snapshot(snap(ts, cpu=99, apps=apps), top_n=5)
+        else:
+            st.add_snapshot(snap(ts, cpu=10, apps=[AppUsage("Bystander", 5.0, 100 * MB, 1)]), top_n=5)
+    app = SysStatApp(store=st)
+    async with app.run_test(size=(160, 50)) as pilot:
+        await pilot.press("2")
+        await pilot.pause()
+        hv = app.query_one(HistoryView)
+        i = max(range(len(hv.points)), key=lambda k: hv.points[k][1])
+        hv.cursor = i
+        hv.move_cursor(0)
+        text = str(app.query_one("#hist-detail").render())
+        assert "CPU 99%" in text and "Culprit" in text
+
+
+async def test_refresh_keeps_the_selected_spike(tmp_path):
+    st = Store(tmp_path / "h.db")
+    now = time.time()
+    for i in range(5):
+        st.add_snapshot(snap(now - 3000 + i * 600), top_n=5)
+        sid = st.open_spike("cpu", "system", now - 3000 + i * 600, 90 + i,
+                            [{"app": f"App{i}", "cpu": 100, "rss": 1, "kind": "cpu"}])
+        st.close_spike(sid, now - 2900 + i * 600)
+    app = SysStatApp(store=st)
+    async with app.run_test(size=(160, 50)) as pilot:
+        await pilot.press("2")
+        await pilot.pause()
+        table = app.query_one("#spikes")
+        table.focus()
+        await pilot.press("down", "down", "down")
+        await pilot.pause()
+        assert table.cursor_row == 3 and "App1" in str(app.query_one("#hist-detail").render())
+        sid = st.open_spike("cpu", "system", now - 60, 99,  # a new spike arrives on top
+                            [{"app": "New", "cpu": 100, "rss": 1, "kind": "cpu"}])
+        app.query_one(HistoryView).load()  # the 30 s refresh
+        await pilot.pause()
+        assert table.cursor_row == 4  # same spike, one row lower
+        assert "App1" in str(app.query_one("#hist-detail").render())
+
+
+async def test_time_cursor_stays_on_its_moment(tmp_path, monkeypatch):
+    from sysstat.tui import history
+
+    st = Store(tmp_path / "h.db")
+    now = time.time()
+    for i in range(120):
+        st.add_snapshot(snap(now - 3600 + 15 + i * 30), top_n=5)
+    app = SysStatApp(store=st)
+    async with app.run_test(size=(160, 50)) as pilot:
+        await pilot.press("2")
+        await pilot.pause()
+        hv = app.query_one(HistoryView)
+        app.query_one("#hist-range").value = 3600
+        await pilot.pause()
+        hv.move_cursor(-(len(hv.points) - 1 - 60))
+        ts0 = hv.points[hv.cursor][0]
+        for i in range(10):  # five minutes pass
+            st.add_snapshot(snap(now + 15 + i * 30), top_n=5)
+        monkeypatch.setattr(history.time, "time", lambda: now + 300)
+        hv.load()
+        await pilot.pause()
+        assert hv.points[hv.cursor][0] == ts0
+
+
+async def test_alerts_tab_keeps_position_on_refresh(tmp_path):
+    from sysstat.tui.alerts_view import AlertsView
+
+    st = Store(tmp_path / "h.db")
+    now = time.time()
+    for i in range(200):
+        st.add_alert(now - 600 - i * 60, "cpu", "system", 90, 85, f"alert {i}")
+    app = SysStatApp(store=st)
+    async with app.run_test(size=(160, 40)) as pilot:
+        await pilot.press("3")
+        await pilot.pause()
+        table = app.query_one("#alerts-table")
+        table.focus()
+        for _ in range(60):
+            await pilot.press("down")
+        await pilot.pause()
+        scroll = table.scroll_y
+        assert table.cursor_row == 60 and scroll > 0
+        app.query_one(AlertsView).load()  # nothing new: nothing moves
+        await pilot.pause()
+        assert table.cursor_row == 60 and table.scroll_y == scroll
+        st.add_alert(now, "cpu", "system", 95, 85, "newest")
+        app.query_one(AlertsView).load()
+        await pilot.pause()
+        await pilot.pause()
+        assert table.cursor_row == 61  # still on the same alert
+        assert "alert 60" in str(table.get_row_at(table.cursor_row))
+
+
+async def test_live_selection_follows_the_app(tmp_path):
+    from sysstat.collector import AppUsage
+    from sysstat.tui.app_history import AppHistoryScreen
+    from sysstat.tui.live import LiveView
+
+    snaps = iter([
+        snap(1, apps=[AppUsage("Alpha", 50.0, 100 * MB, 1), AppUsage("Beta", 10.0, 100 * MB, 1)]),
+        snap(2, apps=[AppUsage("Alpha", 5.0, 100 * MB, 1), AppUsage("Beta", 60.0, 100 * MB, 1)]),
+    ])
+    app = SysStatApp(store=Store(tmp_path / "h.db"))
+    async with app.run_test(size=(160, 50)) as pilot:
+        lv = app.query_one(LiveView)
+        lv.collector.sample = lambda: next(snaps)
+        lv.refresh_data()
+        table = app.query_one("#live-apps")
+        table.focus()
+        await pilot.pause()
+        assert lv._shown[table.cursor_row][0] == "Alpha"
+        lv.refresh_data()  # Beta becomes the busiest
+        await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(app.screen, AppHistoryScreen) and app.screen.app_name == "Alpha"
+
+
+async def test_settings_rejects_out_of_range_and_reloads_hand_edits(tmp_path):
+    import os
+
+    app = SysStatApp(store=seeded_store(tmp_path))
+    async with app.run_test(size=(160, 60)) as pilot:
+        await pilot.press("4")
+        await pilot.pause()
+        app.query_one("#live_interval").value = "0"
+        app.query_one("#save").press()
+        await pilot.pause()
+        assert "Not saved" in str(app.query_one("#settings-msg").render())
+        from sysstat import paths
+
+        p = paths.config_file()
+        cfg = config.load()
+        cfg.alerts.cpu.threshold = 42
+        config.save(cfg)
+        os.utime(p, (1, 1))
+        await pilot.press("1", "4")  # leave the tab and come back
+        await pilot.pause()
+        assert app.query_one("#cpu-threshold").value == "42"

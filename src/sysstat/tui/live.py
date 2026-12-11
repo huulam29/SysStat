@@ -108,6 +108,9 @@ class LiveView(Vertical):
         changed are touched. Clearing and refilling the table made Textual redo its layout each time,
         which was most of the dashboard's CPU use."""
         table = self.query_one("#live-apps", DataTable)
+        # The user's selected app, so the cursor can follow it when the ranking changes.
+        follow = (self._shown[table.cursor_row][0]
+                  if table.has_focus and 0 <= table.cursor_row < len(self._shown) else None)
         apps = s.top_cpu(ROWS) if self.sort_by == "cpu" else s.top_mem(ROWS)
         rows = [(a.name, f"{a.cpu:.1f}", fmt_bytes(a.rss), str(a.procs)) for a in apps]
         while table.row_count < len(rows):
@@ -124,6 +127,11 @@ class LiveView(Vertical):
                 if new_v != old_v:
                     table.update_cell_at(Coordinate(i, col), new_v)
             self._shown[i] = row
+        cur = table.cursor_row
+        if follow is not None and not (0 <= cur < len(self._shown) and self._shown[cur][0] == follow):
+            idx = next((i for i, r in enumerate(self._shown) if r[0] == follow), None)
+            if idx is not None:
+                table.move_cursor(row=idx, animate=False)
         title = (f"Apps by {'CPU' if self.sort_by == 'cpu' else 'memory'} "
                  "(s: sort by CPU/memory, Enter: history of the selected app)")
         if table.border_title != title:

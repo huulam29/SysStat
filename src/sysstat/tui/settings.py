@@ -27,6 +27,25 @@ class SettingsView(VerticalScroll):
     #settings-msg { padding: 1 2; }
     """
 
+    def __init__(self) -> None:
+        super().__init__()
+        self._mtime = self._file_mtime()
+
+    @staticmethod
+    def _file_mtime() -> float:
+        try:
+            return paths.config_file().stat().st_mtime
+        except OSError:
+            return 0.0
+
+    def on_shown(self) -> None:
+        # The file may have been edited by hand (menu bar > Edit config file) since the fields were
+        # filled: show what is on disk, so Save doesn't write stale values over those edits.
+        m = self._file_mtime()
+        if m != self._mtime:
+            self._mtime = m
+            self._reset_fields(config_mod.load())
+
     def compose(self) -> ComposeResult:
         cfg = config_mod.load()
         yield Static(f"Config file: {paths.config_file()}", classes="section")
@@ -49,6 +68,8 @@ class SettingsView(VerticalScroll):
             yield Switch(value=cfg.alerts.notifications, id="notifications")
             yield Label("Also alert on critical memory pressure")
             yield Switch(value=cfg.alerts.memory_pressure_critical, id="pressure")
+            yield Label("Also measure system processes")
+            yield Switch(value=cfg.sampling.system_processes, id="system_processes")
             yield Label("Live sample interval (s)")
             yield Input(str(cfg.sampling.live_interval), type="integer", id="live_interval")
             yield Label("History interval (s)")
@@ -66,20 +87,18 @@ class SettingsView(VerticalScroll):
             yield Button("Reset to defaults", id="defaults")
             yield Static(id="settings-msg")
 
-    def _num(self, wid: str, minimum: float, integer: bool):
+    def _num(self, wid: str, label: str):
         raw = self.query_one(f"#{wid}", Input).value.strip()
         try:
-            v = int(raw) if integer else float(raw)
+            return float(raw)  # range and whole-number checks: config_mod.errors() below
         except ValueError:
-            raise ValueError(f"{wid}: '{raw}' is not a {'whole ' if integer else ''}number") from None
-        if v < minimum:
-            raise ValueError(f"{wid}: must be at least {minimum:g}")
-        return v
+            raise ValueError(f"{label}: '{raw}' is not a number") from None
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         msg = self.query_one("#settings-msg", Static)
         if event.button.id == "defaults":
             config_mod.save(config_mod.Config())
+            self._mtime = self._file_mtime()
             msg.update("[green]Defaults saved.[/]")
             self._reset_fields(config_mod.Config())
             return
@@ -90,21 +109,30 @@ class SettingsView(VerticalScroll):
             for name in RULE_NAMES:
                 r = getattr(cfg.alerts, name)
                 r.enabled = self.query_one(f"#{name}-enabled", Switch).value
-                r.threshold = self._num(f"{name}-threshold", 0, integer=False)
-                r.duration = self._num(f"{name}-duration", 0, integer=True)
-                r.cooldown = self._num(f"{name}-cooldown", 0, integer=True)
+                label = RULE_LABELS[name]
+                r.threshold = self._num(f"{name}-threshold", f"{label} threshold")
+                r.duration = self._num(f"{name}-duration", f"{label} 'For (s)'")
+                r.cooldown = self._num(f"{name}-cooldown", f"{label} cooldown")
             cfg.alerts.notifications = self.query_one("#notifications", Switch).value
             cfg.alerts.memory_pressure_critical = self.query_one("#pressure", Switch).value
-            cfg.sampling.live_interval = self._num("live_interval", 1, integer=True)
-            cfg.sampling.history_interval = self._num("history_interval", 5, integer=True)
-            cfg.sampling.retention_days = self._num("retention_days", 1, integer=True)
-            cfg.sampling.top_n = self._num("top_n", 1, integer=True)
-            cfg.sampling.app_min_cpu = self._num("app_min_cpu", 0, integer=False)
-            cfg.sampling.app_min_mem_mb = self._num("app_min_mem_mb", 0, integer=True)
+            cfg.sampling.system_processes = self.query_one("#system_processes", Switch).value
+            for key in ("live_interval", "history_interval", "retention_days", "top_n", "app_min_cpu",
+                        "app_min_mem_mb"):
+                setattr(cfg.sampling, key, self._num(key, config_mod.LABELS[key]))
+            problems = config_mod.errors(cfg)
+            if problems:
+                raise ValueError("; ".join(problems))
         except ValueError as exc:
             msg.update(f"[red]Not saved. {exc}[/]")
             return
+        # Store whole numbers as integers in the file.
+        for name in RULE_NAMES:
+            r = getattr(cfg.alerts, name)
+            r.duration, r.cooldown = int(r.duration), int(r.cooldown)
+        for key in ("live_interval", "history_interval", "retention_days", "top_n", "app_min_mem_mb"):
+            setattr(cfg.sampling, key, int(getattr(cfg.sampling, key)))
         config_mod.save(cfg)
+        self._mtime = self._file_mtime()
         msg.update("[green]Saved.[/] The collector applies it within one sample.")
 
     def _reset_fields(self, cfg: config_mod.Config) -> None:
@@ -116,6 +144,7 @@ class SettingsView(VerticalScroll):
             self.query_one(f"#{name}-cooldown", Input).value = str(r.cooldown)
         self.query_one("#notifications", Switch).value = cfg.alerts.notifications
         self.query_one("#pressure", Switch).value = cfg.alerts.memory_pressure_critical
+        self.query_one("#system_processes", Switch).value = cfg.sampling.system_processes
         for k in ("live_interval", "history_interval", "retention_days", "top_n", "app_min_mem_mb"):
             self.query_one(f"#{k}", Input).value = str(getattr(cfg.sampling, k))
         self.query_one("#app_min_cpu", Input).value = f"{cfg.sampling.app_min_cpu:g}"

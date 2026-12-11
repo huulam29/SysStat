@@ -13,7 +13,7 @@ from textual_plotext import PlotextPlot
 from ..alerts import RULE_LABELS
 from ..config import load as load_config
 from ..store import Store
-from .common import fmt_bytes, fmt_duration, fmt_ts
+from .common import fmt_bytes, fmt_duration, fmt_ts, refill
 
 RANGES = [("Last hour", 3600), ("Last 6 hours", 6 * 3600), ("Last 24 hours", 86400),
           ("Last 3 days", 3 * 86400), ("Last 7 days", 7 * 86400)]
@@ -127,7 +127,7 @@ class AppHistoryScreen(Screen):
 
     def _spikes(self, since: float) -> None:
         table = self.query_one("#ah-spikes", DataTable)
-        table.clear()
+        rows = []
         spikes = self.store.app_spikes(self.app_name, since)
         now = time.time()
         for sp in spikes:
@@ -140,6 +140,7 @@ class AppHistoryScreen(Screen):
                 peak = f"{sp.peak:.1f} GB"
             else:
                 peak = f"{sp.peak:.0f}%"
-            table.add_row(fmt_ts(sp.start_ts), fmt_duration(end - sp.start_ts), RULE_LABELS.get(sp.rule, sp.rule),
-                          sp.scope, peak, share)
+            rows.append((str(sp.id), (fmt_ts(sp.start_ts), fmt_duration(end - sp.start_ts),
+                                      RULE_LABELS.get(sp.rule, sp.rule), sp.scope, peak, share)))
+        refill(table, rows)
         table.border_title = f"Spikes involving {self.app_name}: {len(spikes)}"

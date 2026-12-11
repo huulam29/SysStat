@@ -6,6 +6,8 @@ from collections import deque
 
 import psutil
 
+from . import procinfo
+
 WINDOW = 60.0  # seconds
 MIN_SPAN = 10.0  # don't report until this much time is covered (start-up work would dominate)
 
@@ -24,9 +26,11 @@ class ProcUsage:
         try:
             with self.proc.oneshot():
                 t = self.proc.cpu_times()
-                self.rss = self.proc.memory_info().rss
+                rss = self.proc.memory_info().rss
         except (psutil.Error, OSError):
             return False
+        # Footprint, as for every other app; RSS only if it can't be read.
+        self.rss = procinfo.footprint(self.proc.pid) or rss
         now = time.monotonic()
         self._samples.append((now, t.user + t.system))
         while len(self._samples) > 2 and now - self._samples[1][0] >= self.window:

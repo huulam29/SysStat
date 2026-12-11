@@ -148,6 +148,8 @@ def _write_plist() -> None:
         "RunAtLoad": True,
         # Restart after a crash, but not after "Quit SysStat" or Stop (clean exit).
         "KeepAlive": {"SuccessfulExit": False},
+        # If it keeps failing at start-up, retry every 30 s instead of launchd's default 10 s.
+        "ThrottleInterval": 30,
         "LimitLoadToSessionType": "Aqua",
         # Standard (not Interactive) lets macOS throttle us under load; the daemon also lowers its own QoS.
         "ProcessType": "Standard",

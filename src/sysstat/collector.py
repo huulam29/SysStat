@@ -1,20 +1,24 @@
-"""Sample system and per-app stats with psutil."""
+"""Sample system and per-app stats."""
 from __future__ import annotations
 
+import logging
+import os
 import time
 from dataclasses import dataclass, field
 
 import psutil
 
-from . import mempressure
+from . import mempressure, procinfo
 from .apps import app_name
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
 class AppUsage:
     name: str
     cpu: float = 0.0  # percent of one core, summed over processes (can exceed 100)
-    rss: int = 0  # bytes
+    rss: int = 0  # memory in bytes: physical footprint (as in Activity Monitor); RSS for system processes
     procs: int = 0
 
 
@@ -23,7 +27,7 @@ class DiskUsage:
     mount: str
     label: str
     total: int
-    free: int
+    free: int  # space available to the user, as Finder reports it (includes purgeable space)
     percent_used: float
 
     @property
@@ -50,40 +54,70 @@ class Snapshot:
         return sorted(self.apps, key=lambda a: a.rss, reverse=True)[:n]
 
 
+# CPU the machine used that no listed process accounts for: the kernel, and processes that started
+# and ended between two samples (e.g. compiler runs during a build). Shown like an app so a spike is
+# never silently pinned on whichever visible app happened to be busiest.
+OTHER_APP = "(kernel & short-lived)"
+OTHER_APP_NO_SYSTEM = "(system & short-lived)"  # same, when other users' processes aren't read
+OTHER_APPS = {OTHER_APP, OTHER_APP_NO_SYSTEM}
+SELF_APP = "SysStat"
+NETWORK_FS = {"smbfs", "nfs", "afpfs", "webdav", "ftp", "cifs", "cd9660", "udf"}
+DISK_REFRESH = 60.0  # seconds; free space changes slowly and each lookup costs ~10 ms
+
+
+def _volume_space(path: str) -> tuple[int, int] | None:
+    """(total, available) as Finder reports them: available includes purgeable space macOS frees on
+    demand. Falls back to statvfs (available to the user, without purgeable space)."""
+    try:
+        from Foundation import NSURL  # pyobjc, installed with rumps
+
+        url = NSURL.fileURLWithPath_isDirectory_(path, True)
+        vals, _err = url.resourceValuesForKeys_error_(
+            ["NSURLVolumeTotalCapacityKey", "NSURLVolumeAvailableCapacityForImportantUsageKey"], None)
+        if vals is not None:
+            total = vals.get("NSURLVolumeTotalCapacityKey")
+            avail = vals.get("NSURLVolumeAvailableCapacityForImportantUsageKey")
+            if total and avail is not None:
+                return int(total), int(avail)
+    except Exception:  # no pyobjc, or the volume went away
+        pass
+    try:
+        st = os.statvfs(path)
+    except OSError:
+        return None
+    return st.f_blocks * st.f_frsize, st.f_bavail * st.f_frsize
+
+
 def list_disks() -> list[DiskUsage]:
-    """The boot volume plus user-visible external volumes."""
+    """The boot volume plus user-visible local volumes. Network shares are skipped: statfs on a share
+    whose server has gone away can block for minutes."""
     out: list[DiskUsage] = []
-    seen: set[str] = set()
+    seen: set[tuple[int, int]] = set()
     for part in psutil.disk_partitions(all=False):
         mp, opts = part.mountpoint, part.opts.split(",")
+        if part.fstype in NETWORK_FS or "local" not in opts:
+            continue
         if mp == "/":
             label = "Macintosh HD"
         elif mp.startswith("/Volumes/") and "dontbrowse" not in opts:
             label = mp.removeprefix("/Volumes/")
         else:
             continue
-        try:
-            u = psutil.disk_usage(mp)
-        except OSError:
+        space = _volume_space(mp)
+        if space is None:
             continue
-        key = f"{u.total}:{u.free}:{part.device.rsplit('s', 1)[0]}"
-        if key in seen:
+        total, avail = space
+        if total <= 0 or (total, avail) in seen:  # APFS volumes of one container share their space
             continue
-        seen.add(key)
-        out.append(DiskUsage(mount=mp, label=label, total=u.total, free=u.free, percent_used=u.percent))
+        seen.add((total, avail))
+        used_pct = max(0.0, min(100.0, (total - avail) / total * 100))
+        out.append(DiskUsage(mount=mp, label=label, total=total, free=avail, percent_used=used_pct))
     return out
 
 
-SELF_APP = "SysStat"
-
-
 def _taskinfo_reader():
-    """Return read(pid) -> (cpu seconds, rss bytes) using a single proc_pidinfo call.
-
-    psutil's public API wraps that call in several Python layers that cost ~5x the call itself, and
-    the daemon makes it for every process every few seconds. So we call psutil's C function
-    directly, after checking it against the public API; if anything differs, use the public API.
-    """
+    """Fallback reader: read(pid) -> (cpu seconds, rss bytes) using psutil's C call for
+    proc_pidtaskinfo, checked against the public API; the public API if anything differs."""
     try:
         from psutil import _psosx
         from psutil import _psutil_osx as cext
@@ -130,70 +164,86 @@ def _is_sysstat(p: psutil.Process) -> bool:
 
 
 class Collector:
-    """Keeps psutil.Process objects across calls so per-process cpu_percent has a baseline."""
+    """Per-process CPU % from CPU-time deltas between calls; one syscall per own process per sample,
+    plus one `ps` run for other users' processes when `system_processes` is on."""
 
-    def __init__(self) -> None:
-        self._read = _taskinfo_reader()
-        # pid -> [app name, cpu seconds at the previous tick]
+    def __init__(self, system_processes: bool = True) -> None:
+        self.system_processes = system_processes
+        self._read = procinfo.rusage_reader() or _taskinfo_reader()
+        # pid -> [app name, cpu seconds at the previous sample]
         self._procs: dict[int, list] = {}
-        self._denied: set[int] = set()  # root-owned processes we cannot read; skipped until they exit
-        self._last_wall = time.monotonic()
-        psutil.cpu_percent(None)  # prime the system-wide counter
+        self._denied: set[int] = set()  # other users' processes: read through ps
+        self._last_mono = time.monotonic()
+        self._last_wall: float | None = None
+        self._ncpu = psutil.cpu_count() or 1
+        self._disks: list[DiskUsage] = []
+        self._disks_at = float("-inf")
+        self._cpu_times = psutil.cpu_times()  # baseline for system CPU %
+        self._last_cpu = 0.0
         self._refresh_procs(prime=True)
 
+    def _account(self, pid: int, cpu_s: float, mem: int, apps: dict[str, AppUsage], elapsed: float,
+                 since: float | None, prime: bool) -> None:
+        procs = self._procs
+        entry = procs.get(pid)
+        if entry is not None and cpu_s < entry[1] - 0.05:  # cpu time went backwards: pid reused
+            entry = None
+        if entry is None:
+            info = self._name_of(pid)
+            if info is None:
+                return
+            name, started = info
+            procs[pid] = [name, cpu_s]
+            # Started since the previous sample: all of its CPU time was spent in this interval.
+            cpu = cpu_s / elapsed * 100 if since is not None and started >= since else 0.0
+        else:
+            name = entry[0]
+            cpu = max(0.0, cpu_s - entry[1]) / elapsed * 100
+            entry[1] = cpu_s
+        if prime:
+            return
+        a = apps.get(name)
+        if a is None:
+            a = apps[name] = AppUsage(name)
+        a.cpu += cpu
+        a.rss += mem
+        a.procs += 1
+
     def _refresh_procs(self, prime: bool = False) -> dict[str, AppUsage]:
-        """One pass over all processes: one proc_pidinfo call each, CPU% from cpu-time deltas.
-        Name lookups (exe path, cmdline) happen only for processes not seen before."""
         now = time.monotonic()
-        elapsed = max(now - self._last_wall, 1e-6)
-        self._last_wall = now
+        elapsed = max(now - self._last_mono, 1e-6)
+        self._last_mono = now
+        since, self._last_wall = self._last_wall, time.time()
         apps: dict[str, AppUsage] = {}
         pids = psutil.pids()
         alive = set(pids)
-        read, procs, denied = self._read, self._procs, self._denied
+        read, denied = self._read, self._denied
         for pid in pids:
             if pid in denied:
                 continue
             try:
-                cpu_s, rss = read(pid)
+                cpu_s, mem = read(pid)
             except PermissionError:
                 denied.add(pid)
                 continue
             except OSError:  # exited since pids() was read
                 continue
-            entry = procs.get(pid)
-            if entry is not None and cpu_s < entry[1]:  # cpu time went backwards: pid reused
-                entry = None
-            if entry is None:
-                name = self._name_of(pid)
-                if name is None:
-                    continue
-                procs[pid] = [name, cpu_s]
-                cpu = 0.0  # no baseline yet; the first real value comes next tick
-            else:
-                name = entry[0]
-                cpu = (cpu_s - entry[1]) / elapsed * 100
-                entry[1] = cpu_s
-            if prime:
-                continue
-            a = apps.get(name)
-            if a is None:
-                a = apps[name] = AppUsage(name)
-            a.cpu += cpu
-            a.rss += rss
-            a.procs += 1
-        for pid in procs.keys() - alive:  # exited processes
-            del procs[pid]
+            self._account(pid, cpu_s, mem, apps, elapsed, since, prime)
         denied &= alive
+        if denied and self.system_processes:
+            for pid, (cpu_s, rss) in procinfo.ps_sample().items():
+                if pid in denied:
+                    self._account(pid, cpu_s, rss, apps, elapsed, since, prime)
+        for pid in self._procs.keys() - alive:  # exited processes
+            del self._procs[pid]
         return apps
 
     @staticmethod
-    def _name_of(pid: int) -> str | None:
+    def _name_of(pid: int) -> tuple[str, float] | None:
         try:
             p = psutil.Process(pid)
             pname = p.name()
-        except (psutil.NoSuchProcess, psutil.ZombieProcess):
-            return None
+            started = p.create_time()
         except (psutil.Error, OSError):
             return None
         try:
@@ -201,14 +251,36 @@ class Collector:
         except (psutil.Error, OSError):
             exe = None
         if pname and pname.lower().startswith("python") and _is_sysstat(p):
-            return SELF_APP
-        return app_name(exe, pname or f"pid {pid}")
+            return SELF_APP, started
+        return app_name(exe, pname or f"pid {pid}"), started
+
+    def disks(self) -> list[DiskUsage]:
+        now = time.monotonic()
+        if now - self._disks_at >= DISK_REFRESH:
+            self._disks, self._disks_at = list_disks(), now
+        return self._disks
+
+    def _system_cpu(self) -> float:
+        """Whole-machine CPU % since the previous sample. Computed here rather than with
+        psutil.cpu_percent(), whose baseline is per thread and shared by every caller."""
+        t1, t2 = self._cpu_times, psutil.cpu_times()
+        total = sum(t2) - sum(t1)
+        if total <= 0:  # the kernel's counters haven't moved yet (they update about once a second)
+            return self._last_cpu
+        self._cpu_times = t2
+        busy = total - (t2.idle - t1.idle)
+        self._last_cpu = max(0.0, min(100.0, busy / total * 100))
+        return self._last_cpu
 
     def sample(self) -> Snapshot:
-        cpu = psutil.cpu_percent(None)
+        cpu = self._system_cpu()
         vm = psutil.virtual_memory()
         sw = psutil.swap_memory()
         apps = self._refresh_procs()
+        other = cpu * self._ncpu - sum(a.cpu for a in apps.values())
+        if other >= 1.0:
+            name = OTHER_APP if self.system_processes else OTHER_APP_NO_SYSTEM
+            apps[name] = AppUsage(name, other, 0, 0)
         return Snapshot(
             ts=time.time(),
             cpu=cpu,
@@ -217,6 +289,6 @@ class Collector:
             mem_used=vm.total - vm.available,
             swap_used=sw.used,
             pressure=mempressure.level(),
-            disks=list_disks(),
+            disks=self.disks(),
             apps=list(apps.values()),
         )

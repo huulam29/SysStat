@@ -130,8 +130,16 @@ process** (`Monitor` + a rumps `App`). History and alerts must keep working whil
 closed, and one process means one sampling pass feeds all three. `sysstat daemon --headless` runs the
 same `Monitor` without the menu bar (for testing or SSH sessions).
 
+**Threads.** `Monitor.run()` does all sampling, alert evaluation and database work on one worker
+thread; the AppKit main thread only redraws the title and fills the dropdown from `Monitor.latest`.
+Before, everything ran on the main thread, so a slow `ps`, a busy database (a WAL checkpoint waits up
+to 5 s for a dashboard that is mid-query) or a stuck volume froze the menu bar. SIGTERM is delivered
+through the run loop (PyObjC `MachSignals`): a plain Python handler would only run at the next timer.
+
 A lock file (`daemon.lock`, `fcntl.flock`) guarantees a single instance. A second instance exits with
-status 0, so launchd does not keep restarting it.
+status 0, so launchd does not keep restarting it. The lock is retried for ~3 s first: `sysstat
+status` and the dashboard probe it by taking it for an instant, and a daemon starting at that moment
+must not mistake the probe for another copy.
 
 ### 4.2 Running it: launchd, optional
 - **Start at login is optional.** Originally `sysstat` auto-started the menu bar app; the user decided
@@ -139,7 +147,8 @@ status 0, so launchd does not keep restarting it.
   Stop, "Start automatically when I log in"), or `sysstat start | stop | install-agent | uninstall-agent`.
 - LaunchAgent `com.sysstat.agent`: `RunAtLoad`, `KeepAlive = {SuccessfulExit: false}` (restart after a
   crash, but **not** after "Quit SysStat" or Stop, which exit cleanly), `LimitLoadToSessionType = Aqua`
-  (needs the GUI session for the menu bar), logs to `~/Library/Logs/sysstat/`.
+  (needs the GUI session for the menu bar), `ThrottleInterval = 30` (if it keeps failing at start-up,
+  it is retried every 30 s, not 10), logs to `~/Library/Logs/sysstat/`.
 - Stop sends SIGTERM to the PID in the lock file; the daemon closes open spikes and exits 0.
 - Turning start-at-login on while a manually started copy runs hands it over to launchd (stop, then
   bootstrap) so there is only ever one copy. Turning it off keeps the app running for the session.
@@ -161,7 +170,24 @@ history rows is therefore not lost.
 - SysStat's own processes (`python -m sysstat …`) are labelled **"SysStat"**, not "python", so its own
   share is visible like any other app's.
 - Per-app CPU is % of one core summed over the app's processes and can exceed 100%. System CPU is 0–100%.
-- Root-owned processes cannot be read by a normal user; they are skipped (see §7).
+- **System processes are included.** A normal user can't read other users' processes (WindowServer,
+  kernel_task, mds_stores, backupd, softwareupdated...: ~40% of all processes on the development Mac,
+  and at times over half of the CPU in use). They are read through `/bin/ps`, which macOS installs
+  setuid root for this purpose (Stats does the same); one run per sample, ~10-15 ms of CPU.
+  `sampling.system_processes = false` turns it off.
+- **Short-lived processes.** CPU % comes from CPU-time deltas between samples. A process first seen at
+  this sample but started after the previous one gets all its CPU time counted (it was all spent in this
+  interval); before, its first sample counted 0, so build steps and other short jobs vanished.
+- **The rest is shown, not hidden.** System CPU minus the sum over processes (kernel work, processes
+  that started and ended between samples) appears as a pseudo-app **(kernel & short-lived)**; per-app
+  alert rules ignore it. Without it, a spike caused by the kernel or a build was attributed to
+  whichever visible app was busiest.
+- **Memory is the physical footprint** (`proc_pid_rusage`, `ri_phys_footprint`), as in Activity
+  Monitor and `top`. Summed RSS was wrong in both directions: it counts shared pages once per process,
+  and it drops compressed and swapped pages, so under memory pressure a 5 GB WebKit process read as
+  317 MB. Processes read through `ps` have RSS only.
+- System CPU % is computed from `psutil.cpu_times()` deltas kept by the collector, not with
+  `psutil.cpu_percent()`, whose baseline is per thread.
 
 ### 4.5 Alerts
 - Rule = value past a threshold **sustained for N seconds**, then a per-rule **cooldown** (default 10 min)
@@ -176,6 +202,16 @@ history rows is therefore not lost.
 | One app's CPU | > 80% for 2 min |
 | One app's memory | > 4 GB for 30 s |
 
+- **Disk free** is the space Finder reports as available (`NSURLVolumeAvailableCapacityForImportantUsageKey`,
+  which includes purgeable space), refreshed once a minute. psutil's percentage for `/` is the sealed
+  system volume's own usage (~13 GB) against the container's free space, so a 93%-full disk read as 70%
+  free and the alert could only fire with ~1.4 GB left. Network shares are skipped.
+- **A spike ends** only after the value stays below the threshold for 10 s (`CLEAR_AFTER`), and ends at
+  the first sample below it; one dip no longer splits an episode into several spikes and alerts.
+- **Sleep:** a gap of more than 3 sample intervals (at least 60 s) between samples ends open spikes at
+  the last sample before it, and starts a fresh history window, so nothing stretches over a night.
+- **Delivery comes first:** the notification is sent before anything is written; a failed database
+  write is logged and retried (a spike's row is written at its next update), never at the cost of an alert.
 - **Pause alerts** (1 hour / until resumed) from the menu suppresses notifications only.
 - The engine (`alerts.Engine`) is pure: snapshot in, alerts and spike events out. It is unit-tested
   with a fake clock.
@@ -195,7 +231,11 @@ Quit.
 ### 4.8 Config reload
 The daemon checks `config.toml`'s mtime every tick and reloads on change, so Settings saved in the
 dashboard apply within one sample, with no restart. A malformed file falls back to defaults (logged);
-unknown keys and wrongly typed values are ignored individually.
+unknown keys and wrongly typed values are ignored individually, and so are numbers outside their
+range (`config.LIMITS`: e.g. a 0 s sample interval, which NSTimer would turn into a 0.1 ms busy loop,
+0 days of retention, which would delete all history, NaN thresholds, fractions where a count is
+needed). Each is logged and the default used. The Settings tab checks the same ranges before saving,
+and reloads its fields when the file was edited by hand.
 
 ## 5. Data model (SQLite)
 
@@ -221,6 +261,13 @@ Decisions:
   the development Mac, ≈ 9 MB per week. Recording every app (~290 per row, ≈ 250 MB per week) was
   rejected. Below both limits an app reads as idle (0); the UI says that this also covers "not running".
   Both limits are configurable (`sampling.app_min_cpu`, `sampling.app_min_mem_mb`).
+- **Schema version** in `PRAGMA user_version` (now 1); a change to existing tables bumps it and adds a
+  step to `Store._migrate()`.
+- **Damaged database:** the daemon runs `PRAGMA quick_check` when it opens the file; if the file is
+  damaged it is renamed `history.db.damaged-<time>` and a new one started (logged), instead of a crash
+  that launchd would restart forever. Locked or full disks are not treated as damage.
+- **Only the daemon ends leftover spikes** (`Store(owner=True)`), at the last record before it stopped.
+  Other writers (`sysstat cleanup`) no longer close the running daemon's live spikes.
 - **Schema evolves by `CREATE … IF NOT EXISTS`**; queries on newer tables tolerate older databases
   (return empty) so a dashboard can open a file written by an older daemon.
 - **Maintenance:** hourly prune of rows older than the retention period; **daily cleanup** in the
@@ -268,12 +315,12 @@ Monitor). Measured on the development Mac (~500 processes); CPU is % of one core
 | Dashboard, other tabs | Live kept sampling | 0.1–0.3% |
 
 How:
-- **One syscall per process per sample.** psutil's public API wraps `proc_pidtaskinfo` in Python
-  layers costing ~5× the call. The collector calls psutil's C function directly, **after verifying it
-  at start-up against the public API** for its own PID, and falls back to the public API if anything
-  differs. CPU % is computed from cpu-time deltas; names (exe path, cmdline) are resolved only for new
+- **One syscall per process per sample.** `proc_pid_rusage` (via ctypes) returns CPU time and the
+  memory footprint in one call; it is **verified at start-up against psutil** for its own PID (CPU
+  times are in Mach units, 125/3 ns on Apple Silicon), with psutil's `proc_pidtaskinfo` as the fallback. CPU % is computed from cpu-time deltas; names (exe path, cmdline) are resolved only for new
   PIDs; PID reuse is detected by CPU time going backwards.
-- **Unreadable root processes are skipped** until they exit, instead of raising an exception every tick.
+- **System processes** cost one `ps` run per sample (~10-15 ms of CPU, ~0.3% of one core at 5 s);
+  free disk space is looked up once a minute (~9 ms per volume).
 - **Menu bar:** the dropdown is filled only when opened (NSMenu delegate `menuWillOpen:`); the title is
   redrawn only when its text changes; the NSTimer has a tolerance so macOS can coalesce wake-ups.
 - **Priority:** the agent is `ProcessType = Standard` (it was `Interactive`, which exempts a job from
@@ -313,7 +360,10 @@ is DEBUG, enabled with `SYSSTAT_DEBUG=1`. The log rotates at 1 MB × 3.
 `uv run pytest`. `tests/conftest.py` points config, data and log paths at a temporary directory, so
 tests never touch real data. Coverage: app grouping, config round-trip and bad input, alert
 sustain/cooldown/pause/per-app logic, store writes/queries/prune/cleanup and older-schema tolerance,
-the fast process reader against psutil's public API, SysStat process detection, the daemon recording
+the fast process reader against psutil's public API, `ps` parsing and system processes being seen,
+short-lived processes counted, disk free matching Finder, config ranges, spike hysteresis and sleep gaps,
+damaged-database recovery, alerts surviving database errors, the lock against status probes,
+the History cursor and tables keeping their place on refresh, SysStat process detection, the daemon recording
 its own usage and the once-a-day cleanup, and Textual pilot tests for every tab, Settings validation,
 the Menu bar tab (with control functions mocked, because they act on the real launchd job) and opening
 an app's history with Enter.
@@ -326,11 +376,16 @@ tab rendered from Textual.
 ## 11. Known limitations
 
 - Notifications show as coming from "Script Editor" (osascript).
-- Root-owned processes (e.g. `kernel_task`, `WindowServer` details) cannot be measured without root.
+- `kernel_task` is not listed by `ps`; its CPU is part of **(kernel & short-lived)**. System processes
+  read through `ps` report resident memory, not footprint.
+- Processes that start and end between two samples are counted only in **(kernel & short-lived)**,
+  not under their app.
 - Apps below the recording limits read as idle; idle and not running are indistinguishable.
 - Per-app history before the `app_usage` table existed only has top-5 data (gaps for quiet apps).
-- The fast process reader uses a private psutil function; it is verified at start-up and falls back
-  automatically, but a psutil upgrade could make it slower (never wrong).
+- The fast process reader calls `proc_pid_rusage` through ctypes; it is verified at start-up and falls
+  back to psutil automatically if a macOS change makes it disagree.
+- Seeing system processes relies on `/bin/ps` staying setuid root; if it ever stops, they drop back into
+  **(kernel & short-lived)** (nothing breaks).
 - The menu bar item has been verified by its code running without errors, not by a visual check.
 - A full `brew install` has not been run end to end on the development Mac: Homebrew stopped because
   that Mac's Command Line Tools were outdated (it requires current ones to build any formula from

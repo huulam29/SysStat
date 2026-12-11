@@ -34,5 +34,38 @@ uses it as the tag's release notes, and starts a new empty Unreleased section.
 - `sysstat --version`.
 - CI: tests and lint on macOS, shell script checks, dependency vulnerability audit, and a full
   Homebrew install check; Dependabot updates.
+- System processes (WindowServer, Spotlight, Time Machine and others owned by root or other users)
+  are measured through `/bin/ps`, so their CPU and memory show up in Live, History and alerts. Can be
+  turned off in Settings ("Also measure system processes").
+- CPU that no process accounts for (kernel work, processes that start and end between samples) is
+  shown as "(kernel & short-lived)" instead of being left out.
+- Database schema version (`PRAGMA user_version`).
+
+### Changed
+
+- Memory per app is the physical footprint, as in Activity Monitor, instead of summed RSS.
+- Disk free is the available space Finder shows; network volumes are not checked.
+- Sampling, alerts and database writes run on a background thread; the menu bar only redraws.
+- A spike ends after 10 s below its threshold, so one dip no longer splits it into two spikes.
+- The launchd agent waits 30 s between restarts if it keeps failing at start-up.
+
+### Fixed
+
+- Disk free on APFS: the boot volume showed the sealed system volume's usage, so a nearly full
+  disk read as mostly free and the low-disk alert could not fire.
+- Processes that started between two samples counted 0% CPU in their first sample.
+- Out-of-range settings (a 0 s interval, 0 days of retention, NaN or fractional values) are ignored
+  with a log line instead of causing a busy loop, deleted history or failed writes.
+- A spike open when the Mac went to sleep no longer stretches across the sleep.
+- A database error no longer stops the alert notification, and a failed spike write is retried.
+- A damaged history database is set aside and a new one started, instead of a crash loop.
+- `sysstat cleanup` no longer closes the running daemon's open spikes.
+- SIGTERM stops the menu bar app at once (it waited for the next timer).
+- The daemon no longer refuses to start when `sysstat status` or the dashboard checks the lock at the
+  same moment.
+- History tab: Details at a zoomed-out point show the apps of the peak that is drawn; the cursor,
+  the selected spike and the scroll position stay put when the data refreshes. The Alerts tab and an
+  app's spike list keep their place too, and the Live table's selection follows the app.
+- Settings checks the same ranges as the config loader, and reloads values edited in the file.
 
 [Unreleased]: https://github.com/huulam29/SysStat/commits/main

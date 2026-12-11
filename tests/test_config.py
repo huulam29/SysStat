@@ -48,3 +48,26 @@ def test_launcher_override(monkeypatch):
     assert paths.launcher() == paths.project_dir() / "sysstat"
     monkeypatch.setenv("SYSSTAT_LAUNCHER", "/opt/homebrew/opt/sysstat/bin/sysstat")
     assert str(paths.launcher()) == "/opt/homebrew/opt/sysstat/bin/sysstat"
+
+
+def test_out_of_range_values_keep_defaults(tmp_path):
+    p = tmp_path / "c.toml"
+    p.write_text("[sampling]\nlive_interval = 0\nretention_days = 0\ntop_n = 2.5\nhistory_interval = 60.0\n"
+                 "[alerts.cpu]\nthreshold = nan\nduration = -5\n[alerts.memory]\nthreshold = 150\n")
+    cfg = config.load(p)
+    d = config.Config()
+    assert cfg.sampling.live_interval == d.sampling.live_interval  # 0 would be a busy loop
+    assert cfg.sampling.retention_days == d.sampling.retention_days  # 0 would wipe history
+    assert cfg.sampling.top_n == d.sampling.top_n  # a fraction broke every history write
+    assert cfg.sampling.history_interval == 60 and isinstance(cfg.sampling.history_interval, int)
+    assert cfg.alerts.cpu.threshold == 85 and cfg.alerts.cpu.duration == 30
+    assert cfg.alerts.memory.threshold == 90
+
+
+def test_errors_reports_bad_values():
+    cfg = config.Config()
+    assert config.errors(cfg) == []
+    cfg.sampling.live_interval = 0
+    cfg.alerts.cpu.threshold = 300
+    msgs = config.errors(cfg)
+    assert any("Live sample interval" in m for m in msgs) and any("cpu" in m for m in msgs)

@@ -69,11 +69,25 @@ open dashboard and edit config.
   apps by CPU and by memory. Helper processes are grouped under their `.app` (all Chrome helpers
   count as "Google Chrome"). For per-app history it also records every app using at least 0.5% CPU or
   50 MB of memory (configurable in Settings); below both it counts as idle. About 9 MB per week.
+- **Every process counts, including the system's.** Your own processes are read directly; other users'
+  processes (WindowServer, Spotlight's `mds_stores`, Time Machine's `backupd`, ...) are read through
+  macOS's `/bin/ps`, which is installed with the rights to see them. CPU that no process accounts for
+  (kernel work, and processes that start and finish between two samples) is listed as
+  **(kernel & short-lived)**, so a spike is never pinned on the wrong app. Turn system processes off in
+  Settings if you prefer (saves about 0.3% of one core).
+- **Memory per app is its footprint**, the figure Activity Monitor shows (it includes compressed and
+  swapped memory and doesn't count shared memory twice). System processes read through `ps` show
+  their resident memory instead.
+- **Disk free is what Finder shows** as available, including space macOS frees on demand (purgeable).
+  Network shares are not checked (a share whose server has gone away could block the check).
 - Once a day (and at start-up if a day has passed) the agent cleans the database: deletes rows older
   than the retention period, compacts the file and truncates the write-ahead log.
 - An alert fires when a value stays past its threshold for *N* seconds, then waits a cooldown
   before repeating. Each sustained breach is also stored as a *spike* with the apps on top at its peak
-  (recorded even while alerts are paused).
+  (recorded even while alerts are paused). A spike ends once the value has stayed below the threshold
+  for 10 s (a single dip doesn't split it), and at the last sample before the Mac went to sleep.
+- Settings are checked when the file is loaded: a value out of range (for example a 0 s sample
+  interval) is ignored with a line in the log, and the default is used.
 - Default rules: CPU > 85% for 30 s; memory > 90% for 30 s or memory pressure critical; any volume
   < 10% free; one app > 80% CPU for 2 min; one app > 4 GB memory for 30 s.
 
@@ -83,12 +97,13 @@ A monitor shouldn't be one of the things it reports. Measured on an M-series Mac
 
 | Part | CPU (% of one core) | Memory |
 |---|---|---|
-| Menu bar app (always on) | ~0.2–0.3% | ~30–65 MB (Python + AppKit; macOS compresses idle pages) |
+| Menu bar app (always on) | ~0.5–0.6% (~0.2–0.3% with system processes off) | ~45 MB footprint (Python + AppKit) |
 | Dashboard, Live tab | ~1.2% | ~55 MB, only while open |
 | Dashboard, other tabs | ~0.1–0.3% | |
 
-How: one system call per process per sample (psutil's C call, verified at start-up against its public
-API), root processes we can't read are skipped, the dropdown is filled only when you open it, the
+How: one system call per own process per sample (`proc_pid_rusage`, verified at start-up against
+psutil), one `ps` run for the system's processes, free disk space looked up once a minute, all of it
+on a background thread so the menu bar never waits for it; the dropdown is filled only when you open it, the
 title is redrawn only when it changes, timer wake-ups are batched with other timers by macOS, and the
 agent runs at "utility" QoS and nice 5 so it yields to your apps. Dashboard tabs only refresh while
 visible. The Menu bar tab shows SysStat's own usage live, and SysStat's processes are listed as
