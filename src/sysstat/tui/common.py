@@ -61,3 +61,13 @@ def refill(table, rows: list[tuple[str, tuple]]) -> bool:
                 table.move_cursor(row=i, animate=False, scroll=False)
                 break
     return True
+
+
+def set_column_label(table, key: str, label) -> None:
+    """Change a DataTable column's header text. Textual has no public call for this: the label is
+    replaced on the column, and the table's render caches are cleared so the header is drawn again."""
+    table.columns[key].label = label
+    clear = getattr(table, "_clear_caches", None)
+    if clear is not None:
+        clear()
+    table.refresh()
