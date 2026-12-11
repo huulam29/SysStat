@@ -300,3 +300,76 @@ async def test_versions_are_shown_and_a_stale_menu_bar_app_is_flagged(tmp_path, 
         app.query_one(menubar.MenuBarView).refresh_status()
         await pilot.pause()
         assert "Stop, then Start" not in str(app.query_one("#mb-status").render())
+
+
+async def _until(pilot, cond, timeout: float = 10.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not cond():
+        assert time.monotonic() < deadline, "timed out"
+        await pilot.pause(0.05)
+
+
+async def test_quit_dialog_confirms_then_quits_and_records(tmp_path, sleeper):
+    from sysstat.tui.quit_dialog import QuitDialog
+
+    proc = sleeper()
+    store = seeded_store(tmp_path)
+    app = SysStatApp(store=store)
+    async with app.run_test(size=(160, 50)) as pilot:
+        # Escape (and Cancel, which has the focus) leave it running.
+        app.open_quit_dialog(sleeper.name, "CPU 0.0%")
+        await _until(pilot, lambda: isinstance(app.screen, QuitDialog) and app.screen.stage == "confirm")
+        assert app.focused.id == "cancel"
+        text = str(app.screen.query_one("#quit-text").render())
+        assert str(proc.pid) in text and "SIGTERM" in text
+        await pilot.press("escape")
+        await _until(pilot, lambda: not isinstance(app.screen, QuitDialog))
+        assert proc.poll() is None
+
+        app.open_quit_dialog(sleeper.name)
+        await _until(pilot, lambda: isinstance(app.screen, QuitDialog) and app.screen.stage == "confirm")
+        await pilot.click("#go")
+        await _until(pilot, lambda: not isinstance(app.screen, QuitDialog))
+        assert proc.wait(5) == -15
+        rows = store.process_actions(0)
+        assert [(r["app"], r["action"]) for r in rows] == [(sleeper.name, "quit")]
+        assert rows[0]["result"].endswith("ended")
+
+        await pilot.press("3")
+        await pilot.pause()
+        table = app.query_one("#alerts-table")
+        assert any(table.get_row_at(i)[1] == "You: quit" for i in range(table.row_count))
+        assert "1 quit by you" in table.border_title
+
+
+async def test_quit_dialog_offers_force_quit(tmp_path, sleeper, monkeypatch):
+    from sysstat.tui import quit_dialog
+
+    monkeypatch.setattr(quit_dialog, "GRACE", 0.5)
+    proc = sleeper(ignore_term=True)
+    store = seeded_store(tmp_path)
+    app = SysStatApp(store=store)
+    async with app.run_test(size=(160, 50)) as pilot:
+        app.open_quit_dialog(sleeper.name)
+        await _until(pilot, lambda: isinstance(app.screen, quit_dialog.QuitDialog) and app.screen.stage == "confirm")
+        await pilot.click("#go")
+        await _until(pilot, lambda: getattr(app.screen, "stage", None) == "force")
+        assert app.focused.id == "cancel" and proc.poll() is None
+        assert "Unsaved work will be lost" in str(app.screen.query_one("#quit-text").render())
+        await pilot.click("#go")
+        await _until(pilot, lambda: not isinstance(app.screen, quit_dialog.QuitDialog))
+        assert proc.wait(5) == -9
+        assert [r["action"] for r in store.process_actions(0)] == ["force quit", "quit"]
+
+
+async def test_quit_dialog_refuses_protected_apps(tmp_path):
+    from sysstat.tui.quit_dialog import QuitDialog
+
+    app = SysStatApp(store=seeded_store(tmp_path))
+    async with app.run_test(size=(160, 50)) as pilot:
+        app.open_quit_dialog("loginwindow")
+        await _until(pilot, lambda: isinstance(app.screen, QuitDialog) and app.screen.stage == "done")
+        assert "logs you out" in str(app.screen.query_one("#quit-text").render())
+        assert not app.screen.query_one("#go").display
+        await pilot.press("enter")  # Close has the focus
+        await _until(pilot, lambda: not isinstance(app.screen, QuitDialog))

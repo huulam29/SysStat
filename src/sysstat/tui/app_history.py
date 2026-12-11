@@ -36,7 +36,8 @@ def _buckets(series: list[tuple[float, float, int]], n: int):
 
 
 class AppHistoryScreen(Screen):
-    BINDINGS = [Binding("escape", "app.pop_screen", "Back"), Binding("q", "app.pop_screen", "Back", show=False)]
+    BINDINGS = [Binding("escape", "app.pop_screen", "Back"), Binding("q", "app.pop_screen", "Back", show=False),
+                Binding("k", "quit_app", "Quit app")]
 
     DEFAULT_CSS = """
     AppHistoryScreen { padding: 0 1; }
@@ -62,6 +63,9 @@ class AppHistoryScreen(Screen):
         yield PlotextPlot(id="ah-chart")
         yield DataTable(id="ah-spikes", cursor_type="row", zebra_stripes=True)
         yield Footer()
+
+    def action_quit_app(self) -> None:
+        self.app.open_quit_dialog(self.app_name)
 
     def on_mount(self) -> None:
         self.query_one("#ah-spikes", DataTable).add_columns(

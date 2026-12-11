@@ -47,6 +47,13 @@ not both: each puts its own `sysstat` on your PATH.
 | `sysstat config` | Print the config file path |
 | `sysstat cleanup` | Delete expired history and compact the database now (also runs daily on its own) |
 
+**Quit an app:** press **k** on an app in the Live table or on its history screen. SysStat shows
+the processes it would end and waits for you to confirm (Cancel is the default). It asks the app to
+quit as ⌘Q does, so the app can ask to save; if it is still running after 5 seconds, you can choose
+**Force Quit**, which ends it at once and loses unsaved work. Desktop and system processes, SysStat
+itself, the terminal running the dashboard and other users' processes are refused. Every quit is
+listed in the Alerts tab. SysStat never quits anything on its own.
+
 **One app's history:** press **Enter** on an app in the Live table, in History's ranking tabs, or on
 a per-app spike. A full screen shows that app's CPU and memory for the last 1h / 6h / 24h / 3d / 7d
 (pick with the range selector), its averages and peaks with times, and every spike it was involved
