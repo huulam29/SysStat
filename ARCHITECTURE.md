@@ -364,7 +364,7 @@ Tabs (keys `1`–`5`, `q` quits):
 
 | Tab | Shows | Data source |
 |---|---|---|
-| **Live** | CPU/memory gauges and 5-minute sparklines, disks, all apps sortable by CPU/memory (`s`) | Its own `Collector`, every 2 s |
+| **Live** | CPU/memory gauges and 5-minute sparklines, disks, all apps sortable by CPU/memory (`s`), one row per app and owner, root's apps hidden or shown with `r` | Its own `Collector`, every 2 s |
 | **History** | Range 1h/24h/7d; CPU+memory chart with a time cursor (←/→, shift ×10); **Details** panel (top right) with the top apps at the cursor or the selected spike; full-width tabs: Spikes, App ranking (CPU), App ranking (memory), SysStat itself | SQLite |
 | **Alerts** | Every notification in the last 7 days, and every Quit / Force Quit you made ("You: quit") | SQLite |
 | **Settings** | All rules (enabled, threshold, duration, cooldown), notifications, pressure alert, intervals, retention, top N, app-history limits; validated before saving | config.toml |

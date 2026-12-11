@@ -47,6 +47,10 @@ not both: each puts its own `sysstat` on your PATH.
 | `sysstat config` | Print the config file path |
 | `sysstat cleanup` | Delete expired history and compact the database now (also runs daily on its own) |
 
+**Live tab:** the Owner column shows which user each app runs as; an app whose processes run as
+two users (say, you and root) gets a row for each. Press **s** to sort by CPU or memory, and **r**
+to hide or show the apps that run as root.
+
 **Kill an app:** press **k** (Kill-it) on an app in the Live table, or press Enter on it and use the
 **Kill-it** button (or **k**) on its history screen. SysStat shows
 the processes it would end and waits for you to confirm (Cancel is the default). It asks the app to

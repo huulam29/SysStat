@@ -305,3 +305,12 @@ CI machines are slower than a developer's Mac. A UI test waits (`_until`) for th
 including focus, which Textual moves on the next turn of the event loop. Dialog buttons are pressed directly
 rather than clicked by position, since a click can land before a relabelled button is laid out again. Fake
 collectors return the current snapshot however often the tab's own timers ask.
+
+### D-042: App rows split by owner in the Live tab
+The collector reads each new process's owner once (`psutil` `username()`, which works for every user's
+processes) and totals usage twice: per app (`Snapshot.apps`, for alerts and history, unchanged) and per
+app and owner (`Snapshot.by_owner`, for the Live tab). An app with processes under two users, say the
+user and root, gets a row for each, so hiding root's apps (`r`) removes only root's share rather than a
+whole row the user's own processes are part of. A uid with no user name shows as `?`; the kernel &
+short-lived row has no owner (`—`), since it is not one user's processes. The root toggle is not saved:
+the dashboard opens showing everything, as before.

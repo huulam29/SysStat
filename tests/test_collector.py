@@ -49,6 +49,20 @@ def test_system_processes_are_attributed():
     assert "launchd" not in {a.name for a in off.sample().apps}
 
 
+def test_apps_are_split_by_owner():
+    c = collector.Collector(system_processes=True)
+    time.sleep(1)
+    snap = c.sample()
+    me = psutil.Process().username()
+    owners = {(a.name, a.owner) for a in snap.by_owner}
+    assert ("launchd", "root") in owners
+    assert any(o == me for _, o in owners)
+    for app in snap.apps:
+        parts = [a for a in snap.by_owner if a.name == app.name]
+        assert sum(a.procs for a in parts) == app.procs, f"{app.name}: owner split loses processes"
+        assert sum(a.rss for a in parts) == app.rss, f"{app.name}: owner split loses memory"
+
+
 def test_short_lived_processes_are_counted():
     """A process that starts and finishes between two samples used to count as 0% CPU."""
     c = collector.Collector()

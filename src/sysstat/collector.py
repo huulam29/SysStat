@@ -20,6 +20,7 @@ class AppUsage:
     cpu: float = 0.0
     rss: int = 0
     procs: int = 0
+    owner: str = ""
 
 
 @dataclass
@@ -46,6 +47,7 @@ class Snapshot:
     pressure: int
     disks: list[DiskUsage] = field(default_factory=list)
     apps: list[AppUsage] = field(default_factory=list)
+    by_owner: list[AppUsage] = field(default_factory=list)
 
     def top_cpu(self, n: int) -> list[AppUsage]:
         return sorted(self.apps, key=lambda a: a.cpu, reverse=True)[:n]
@@ -174,8 +176,9 @@ class Collector:
         self._last_cpu = 0.0
         self._refresh_procs(prime=True)
 
-    def _account(self, pid: int, cpu_s: float, mem: int, apps: dict[str, AppUsage], elapsed: float,
-                 since: float | None, prime: bool) -> None:
+    def _account(self, pid: int, cpu_s: float, mem: int, apps: dict[str, AppUsage],
+                 owned: dict[tuple[str, str], AppUsage], elapsed: float, since: float | None,
+                 prime: bool) -> None:
         procs = self._procs
         entry = procs.get(pid)
         pid_reused = entry is not None and cpu_s < entry[1] - 0.05
@@ -185,12 +188,12 @@ class Collector:
             info = self._name_of(pid)
             if info is None:
                 return
-            name, started = info
-            procs[pid] = [name, cpu_s]
+            name, started, owner = info
+            procs[pid] = [name, cpu_s, owner]
             started_this_interval = since is not None and started >= since
             cpu = cpu_s / elapsed * 100 if started_this_interval else 0.0
         else:
-            name = entry[0]
+            name, owner = entry[0], entry[2]
             cpu = max(0.0, cpu_s - entry[1]) / elapsed * 100
             entry[1] = cpu_s
         if prime:
@@ -201,13 +204,21 @@ class Collector:
         a.cpu += cpu
         a.rss += mem
         a.procs += 1
+        o = owned.get((name, owner))
+        if o is None:
+            o = owned[name, owner] = AppUsage(name, owner=owner)
+        o.cpu += cpu
+        o.rss += mem
+        o.procs += 1
 
-    def _refresh_procs(self, prime: bool = False) -> dict[str, AppUsage]:
+    def _refresh_procs(self, prime: bool = False
+                       ) -> tuple[dict[str, AppUsage], dict[tuple[str, str], AppUsage]]:
         now = time.monotonic()
         elapsed = max(now - self._last_mono, 1e-6)
         self._last_mono = now
         since, self._last_wall = self._last_wall, time.time()
         apps: dict[str, AppUsage] = {}
+        owned: dict[tuple[str, str], AppUsage] = {}
         pids = psutil.pids()
         alive = set(pids)
         read, denied = self._read, self._denied
@@ -221,18 +232,19 @@ class Collector:
                 continue
             except OSError:
                 continue
-            self._account(pid, cpu_s, mem, apps, elapsed, since, prime)
+            self._account(pid, cpu_s, mem, apps, owned, elapsed, since, prime)
         denied &= alive
         if denied and self.system_processes:
             for pid, (cpu_s, rss) in procinfo.ps_sample().items():
                 if pid in denied:
-                    self._account(pid, cpu_s, rss, apps, elapsed, since, prime)
+                    self._account(pid, cpu_s, rss, apps, owned, elapsed, since, prime)
         for pid in self._procs.keys() - alive:
             del self._procs[pid]
-        return apps
+        return apps, owned
 
     @staticmethod
-    def _name_of(pid: int) -> tuple[str, float] | None:
+    def _name_of(pid: int) -> tuple[str, float, str] | None:
+        """Return (app name, start time, owner) of a process."""
         try:
             p = psutil.Process(pid)
             pname = p.name()
@@ -240,12 +252,17 @@ class Collector:
         except (psutil.Error, OSError):
             return None
         try:
+            owner = p.username()
+        except (psutil.Error, OSError, KeyError):  # D-042
+            owner = "?"
+
+        try:
             exe = p.exe()
         except (psutil.Error, OSError):
             exe = None
         if pname and pname.lower().startswith("python") and _is_sysstat(p):
-            return SELF_APP, started
-        return app_name(exe, pname or f"pid {pid}"), started
+            return SELF_APP, started, owner
+        return app_name(exe, pname or f"pid {pid}"), started, owner
 
     def disks(self) -> list[DiskUsage]:
         now = time.monotonic()
@@ -268,11 +285,12 @@ class Collector:
         cpu = self._system_cpu()
         vm = psutil.virtual_memory()
         sw = psutil.swap_memory()
-        apps = self._refresh_procs()
+        apps, owned = self._refresh_procs()
         other = cpu * self._ncpu - sum(a.cpu for a in apps.values())
         if other >= 1.0:
             name = OTHER_APP if self.system_processes else OTHER_APP_NO_SYSTEM
             apps[name] = AppUsage(name, other, 0, 0)
+            owned[name, ""] = AppUsage(name, other, 0, 0)  # D-042
         return Snapshot(
             ts=time.time(),
             cpu=cpu,
@@ -283,4 +301,5 @@ class Collector:
             pressure=mempressure.level(),
             disks=self.disks(),
             apps=list(apps.values()),
+            by_owner=list(owned.values()),
         )

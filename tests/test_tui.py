@@ -435,3 +435,29 @@ async def test_live_table_marks_the_sort_column(tmp_path):
         await pilot.press("s")
         await pilot.pause()
         assert "CPU % ▼" in header() and "Memory ▼" not in header()
+
+
+async def test_live_table_shows_owner_and_hides_root(tmp_path):
+    from sysstat.collector import AppUsage
+    from sysstat.tui.live import LiveView
+
+    owned = [AppUsage("Safari", 20.0, 100 * MB, 3, owner="me"),
+             AppUsage("launchd", 10.0, 50 * MB, 1, owner="root"),
+             AppUsage("Safari", 5.0, 10 * MB, 1, owner="root")]
+    app = SysStatApp(store=Store(tmp_path / "h.db"))
+    async with app.run_test(size=(160, 50)) as pilot:
+        lv = app.query_one(LiveView)
+        lv.collector.sample = lambda: snap(1, by_owner=owned)
+        lv.refresh_data()
+        await pilot.pause()
+        table = app.query_one("#live-apps")
+        assert "Owner" in "".join(seg.text for seg in table.render_line(0))
+        assert [r[:2] for r in lv._shown] == [("Safari", "me"), ("launchd", "root"), ("Safari", "root")]
+        table.focus()
+        await _until(pilot, lambda: table.has_focus)
+        await pilot.press("r")
+        await _until(pilot, lambda: table.row_count == 1)
+        assert [r[:2] for r in lv._shown] == [("Safari", "me")], "root's rows still listed"
+        assert "root hidden" in str(table.border_title)
+        await pilot.press("r")
+        await _until(pilot, lambda: table.row_count == 3)
