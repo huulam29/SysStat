@@ -1,3 +1,4 @@
+import re
 import sqlite3
 import time
 import uuid
@@ -24,7 +25,7 @@ def test_refusals():
     for app in (SELF_APP, OTHER_APP, "loginwindow", "WindowServer", "Finder"):
         plan = proccontrol.plan(app)
         assert plan.refusal and not plan.procs, app
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=re.escape(plan.refusal)):
             proccontrol.request_quit(plan)
     assert "no longer running" in proccontrol.plan(f"no-such-app-{uuid.uuid4().hex}").refusal
 

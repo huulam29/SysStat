@@ -1,3 +1,4 @@
+import contextlib
 import time
 
 from sysstat import collector
@@ -50,7 +51,5 @@ def test_fast_reader_matches_public_api():
     t = psutil.Process().cpu_times()
     assert abs(cpu - (t.user + t.system)) < 0.5
     assert rss > 0
-    try:
+    with contextlib.suppress(PermissionError):
         read(1)  # launchd is root-owned
-    except PermissionError:
-        pass

@@ -104,13 +104,14 @@ class LiveView(Vertical):
         )
         lines = []
         for d in s.disks:
-            lines.append(f"[b]{d.label[:16]:16}[/] {bar(d.percent_used, 20)} {fmt_bytes(d.free)} free ({d.percent_free:.0f}%)")
+            lines.append(f"[b]{d.label[:16]:16}[/] {bar(d.percent_used, 20)} "
+                         f"{fmt_bytes(d.free)} free ({d.percent_free:.0f}%)")
         self._set("#live-disks", "\n".join(lines) or "No disks found")
 
     def action_kill_app(self) -> None:
         table = self.query_one("#live-apps", DataTable)
         if 0 <= table.cursor_row < len(self._shown):
-            name, cpu, mem, procs = self._shown[table.cursor_row]
+            name, cpu, mem, _procs = self._shown[table.cursor_row]
             self.app.open_quit_dialog(name, f"CPU {cpu}%  ·  memory {mem}")
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
@@ -142,7 +143,7 @@ class LiveView(Vertical):
             old = self._shown[i]
             if row == old:
                 continue
-            for col, (new_v, old_v) in enumerate(zip(row, old)):
+            for col, (new_v, old_v) in enumerate(zip(row, old, strict=False)):
                 if new_v != old_v:
                     table.update_cell_at(Coordinate(i, col), new_v)
             self._shown[i] = row

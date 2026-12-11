@@ -6,7 +6,8 @@ import sys
 
 FIELDS = ("name", "target", "enforcement", "conditions", "rules", "bypass_actors")
 
-ruleset = json.load(open(sys.argv[1]))
+with open(sys.argv[1]) as fh:
+    ruleset = json.load(fh)
 actors = ruleset.get("bypass_actors") or []
 if any(a.get("actor_type") == "DeployKey" for a in actors):
     sys.exit(1)

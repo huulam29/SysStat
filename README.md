@@ -145,8 +145,12 @@ warning in `~/Library/Logs/sysstat/sysstat.log`.
 ## Development
 
 ```bash
-uv run pytest
+uv run pytest                        # tests
+uv run ruff check src tests scripts  # lint (--fix applies the safe fixes)
 ```
+
+CI runs both on every pull request and fails it on a test failure or any lint finding. The lint rules
+are in `pyproject.toml` under `[tool.ruff]`.
 
 AI agents (and people) working on SysStat: see [AGENTS.md](AGENTS.md) for the rules of the road.
 

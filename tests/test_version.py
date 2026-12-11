@@ -85,4 +85,5 @@ def test_bump_without_entries_uses_the_pull_request_title(repo):
 def test_set_formula(repo):
     version.set_formula("0.9.1", repo)
     assert version.formula_tag(repo) == "0.9.1"
-    assert 'url "https://github.com/huulam29/SysStat.git", tag: "v0.9.1"' in (repo / "Formula" / "sysstat.rb").read_text()
+    formula = (repo / "Formula" / "sysstat.rb").read_text()
+    assert 'url "https://github.com/huulam29/SysStat.git", tag: "v0.9.1"' in formula

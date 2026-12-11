@@ -6,6 +6,7 @@ the title and fills the menu from `Monitor.latest`.
 """
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import logging
 import logging.handlers
@@ -20,9 +21,8 @@ from dataclasses import replace
 
 import psutil
 
-from . import __version__
+from . import __version__, notify, paths, procinfo
 from . import config as config_mod
-from . import notify, paths, procinfo
 from .alerts import GAP_INTERVALS, MIN_GAP, Engine, Result, SpikeEvent
 from .collector import SELF_APP, AppUsage, Collector, Snapshot
 from .store import Store
@@ -268,10 +268,8 @@ def lower_priority() -> None:
             log.warning("Could not lower QoS")
     except (OSError, AttributeError) as exc:
         log.warning("Could not lower QoS: %s", exc)
-    try:
+    with contextlib.suppress(OSError):
         os.nice(5)
-    except OSError:
-        pass
 
 
 def _acquire_lock(attempts: int = 15, delay: float = 0.2):
@@ -279,7 +277,8 @@ def _acquire_lock(attempts: int = 15, delay: float = 0.2):
     taking it for an instant, and a daemon starting at that moment must not conclude it is a
     second copy."""
     paths.data_dir().mkdir(parents=True, exist_ok=True)
-    fh = open(paths.data_dir() / "daemon.lock", "a+")  # don't truncate: another daemon may hold it
+    # Not a `with`: the lock lasts as long as this process, so the file stays open.
+    fh = open(paths.data_dir() / "daemon.lock", "a+")  # noqa: SIM115 (don't truncate: another daemon may hold it)
     for i in range(attempts):
         try:
             fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -294,10 +293,8 @@ def _acquire_lock(attempts: int = 15, delay: float = 0.2):
     fh.write(str(os.getpid()))
     fh.flush()
     # Which version is running: after an upgrade, the old one keeps running until restarted.
-    try:
+    with contextlib.suppress(OSError):
         (paths.data_dir() / "daemon.version").write_text(__version__)
-    except OSError:
-        pass
     return fh
 
 
@@ -386,7 +383,7 @@ def run_menubar(to_file: bool) -> int:
     class MenuDelegate(NSObject):
         """Fill the dropdown only when it is opened, instead of every tick."""
 
-        def menuWillOpen_(self, _menu):
+        def menuWillOpen_(self, _menu):  # noqa: N802 (Objective-C selector name)
             try:
                 app.refresh_menu()
             except Exception:
@@ -462,7 +459,7 @@ def run_menubar(to_file: bool) -> int:
                     d = snap.disks[i]
                     item.title = f"{d.label}: {_fmt_bytes(d.free)} free ({d.percent_free:.0f}%)"
                 item.hidden = i >= len(snap.disks)
-            for item, a in zip(self.app_items, snap.top_cpu(3) + [None] * 3):
+            for item, a in zip(self.app_items, snap.top_cpu(3) + [None] * 3, strict=False):
                 item.title = f"   {a.name}  {a.cpu:.0f}%  {_fmt_bytes(a.rss)}" if a else ""
                 item.hidden = a is None
             self.self_item.title = f"SysStat itself: {me.summary()} (last minute)"

@@ -1,7 +1,6 @@
 import time
 
 from helpers import snap
-
 from sysstat import config
 from sysstat.store import Store
 from sysstat.tui.app import SysStatApp
@@ -304,8 +303,8 @@ async def test_versions_are_shown_and_a_stale_menu_bar_app_is_flagged(tmp_path, 
         assert "Stop, then Start" not in str(app.query_one("#mb-status").render())
 
 
-async def _until(pilot, cond, timeout: float = 15.0) -> None:
-    deadline = time.monotonic() + timeout
+async def _until(pilot, cond, limit: float = 15.0) -> None:
+    deadline = time.monotonic() + limit
     while not cond():
         screen = pilot.app.screen
         assert time.monotonic() < deadline, (

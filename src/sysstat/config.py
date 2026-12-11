@@ -133,7 +133,7 @@ def _merge(dc_obj, data: dict, prefix: str = ""):
     return dc_obj
 
 
-def errors(cfg: "Config") -> list[str]:
+def errors(cfg: Config) -> list[str]:
     """Problems with a config built in code (the Settings tab), as readable messages."""
     out = []
 

@@ -1,5 +1,4 @@
 from helpers import GB, snap
-
 from sysstat.alerts import Engine
 from sysstat.collector import AppUsage
 from sysstat.config import Config

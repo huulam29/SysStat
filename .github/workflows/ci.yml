@@ -66,10 +66,22 @@ jobs:
           enable-cache: true
       - name: Install dependencies (from uv.lock)
         run: uv sync --frozen
-      - name: Lint (pyflakes)
-        run: uv run pyflakes src tests
       - name: Tests (pytest)
         run: uv run pytest -q
+
+  lint:
+    name: Lint (ruff)
+    # The rules are in pyproject.toml ([tool.ruff]); ruff's version is the one pinned in uv.lock, so this
+    # matches `uv run ruff check` on a developer's Mac. Linux: ruff needs nothing from macOS.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - name: Install the dev tools only (the app's dependencies are macOS-only)
+        run: uv sync --frozen --only-group dev
+      - name: ruff check
+        run: uv run --no-sync ruff check --output-format=github src tests scripts
 
   shell:
     name: Shell scripts
@@ -184,7 +196,7 @@ jobs:
     # deploy key the repository's ruleset lets through (scripts/setup-release-bot.sh).
     # It also decides whether to release: only if a merged pull request had the `release` label, or
     # this run was started by hand with "release" ticked.
-    needs: [test, shell, audit, formula]
+    needs: [test, lint, shell, audit, formula]
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -97,7 +97,8 @@ def build_checks(snap: Snapshot, cfg: Config) -> list[Check]:
         for d in snap.disks:
             checks.append(Check("disk_free", d.label, d.percent_free, a.disk_free.threshold,
                                 d.percent_free < a.disk_free.threshold, a.disk_free, "Low disk space",
-                                f"{d.label}: {d.percent_free:.0f}% free ({d.free / GB:.1f} GB, limit {a.disk_free.threshold:g}%)",
+                                f"{d.label}: {d.percent_free:.0f}% free ({d.free / GB:.1f} GB, "
+                                f"limit {a.disk_free.threshold:g}%)",
                                 []))
     if a.app_cpu.enabled:
         for app in snap.apps:
@@ -165,7 +166,8 @@ class Engine:
                 peak = c.value > st.peak
                 if peak:
                     st.peak = c.value
-                res.spikes.append(SpikeEvent("update", c.rule, c.scope, now, c.value, c.top_apps if peak else None, peak))
+                res.spikes.append(SpikeEvent("update", c.rule, c.scope, now, c.value,
+                                             c.top_apps if peak else None, peak))
             if now - st.last_alert >= c.cfg.cooldown and not self.paused(now) and cfg.alerts.notifications:
                 st.last_alert = now
                 res.alerts.append(Alert(now, c.rule, c.scope, c.value, c.threshold, c.title, c.message))

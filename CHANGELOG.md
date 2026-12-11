@@ -24,6 +24,9 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
 - Live tab: the column the app table is sorted by is marked with ▼ in its header ("CPU % ▼" or
   "Memory ▼"); `s` switches it.
 
+- Lint rules (ruff, configured in `pyproject.toml`), checked by CI on every pull request: likely bugs,
+  security checks, outdated syntax, import order and more. It replaces pyflakes.
+
 ### Changed
 
 - Every merge to main gets a version: the next patch version, unless the pull request chose one with

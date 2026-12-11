@@ -33,7 +33,7 @@ class Chart(PlotextPlot):
         self.parent_view.move_cursor(step)
 
     @property
-    def parent_view(self) -> "HistoryView":
+    def parent_view(self) -> HistoryView:
         return next(a for a in self.ancestors if isinstance(a, HistoryView))
 
 
@@ -117,7 +117,8 @@ class HistoryView(Vertical):
         sp = self.query_one("#spikes", DataTable)
         sp.add_columns("Started", "Duration", "Rule", "Scope", "Peak", "Top apps")
         for tid in ("#rank-cpu", "#rank-mem"):
-            self.query_one(tid, DataTable).add_columns("App", "Peak CPU %", "Avg CPU %", "Peak memory", "Avg memory", "Times in top")
+            self.query_one(tid, DataTable).add_columns(
+                "App", "Peak CPU %", "Avg CPU %", "Peak memory", "Avg memory", "Times in top")
         self.query_one("#hist-detail", Static).border_title = "Details"
         self.load()
         self.set_interval(30, self._tick)
@@ -191,9 +192,11 @@ class HistoryView(Vertical):
         status = self.query_one("#hist-status", Static)
         latest = self.store.latest_sample_ts()
         if latest is None:
-            status.update("[yellow]No history yet.[/] History is recorded by the menu bar app: start it in the Menu bar tab (5).")
+            status.update("[yellow]No history yet.[/] History is recorded by the menu bar app: "
+                          "start it in the Menu bar tab (5).")
         elif time.time() - latest > 120:
-            status.update(f"[yellow]Last record {fmt_ts(latest)}. The menu bar app is not recording: start it in the Menu bar tab (5).[/]")
+            status.update(f"[yellow]Last record {fmt_ts(latest)}. The menu bar app is not recording: "
+                          "start it in the Menu bar tab (5).[/]")
         else:
             status.update(f"{len(rows)} records in range. Last record {fmt_ts(latest, with_date=False)}. "
                           "Click the chart, then ←/→ (shift for ×10) to see top apps at any time.")

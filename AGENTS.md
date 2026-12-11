@@ -10,12 +10,12 @@ Silicon.
 ```bash
 uv sync                      # dependencies from uv.lock (never edit uv.lock by hand)
 uv run pytest -q             # the whole suite, ~40 s
-uv run pyflakes src tests scripts
+uv run ruff check src tests scripts   # lint; add --fix for the safe automatic fixes
 ./sysstat                    # the dashboard from this checkout
 ./sysstat daemon --headless  # the collector without the menu bar
 ```
 
-Run the tests and pyflakes before every commit. Tests point config, history and logs at temporary
+Run the tests and ruff before every commit; CI fails a pull request on any lint finding. Tests point config, history and logs at temporary
 folders (`tests/conftest.py`) and stub out notifications; keep it that way: never let a test touch
 `~/.config/sysstat`, `~/Library/Application Support/sysstat`, the real LaunchAgent, or the user's
 running menu bar app. To try the daemon by hand, set `SYSSTAT_CONFIG_DIR`, `SYSSTAT_DATA_DIR` and
@@ -68,9 +68,19 @@ running menu bar app. To try the daemon by hand, set `SYSSTAT_CONFIG_DIR`, `SYSS
 - Processes: never quit, signal or change anything outside SysStat without the user confirming it in
   the UI (see `proccontrol.py` and its protections).
 
+## Lint rules
+
+The rules are in `pyproject.toml` under `[tool.ruff]`: pyflakes, pycodestyle (lines up to 120), import
+order, bugbear, pyupgrade (Python 3.11+), simplifications, performance, naming, pytest style, asyncio
+pitfalls, bandit security checks and pylint's error and warning checks. Fix what ruff reports; don't
+silence it. When a finding is a deliberate exception, put `# noqa: CODE (reason)` on that line, with the
+reason, as the code already does (Objective-C selector names, SQL built from a fixed list of
+table names). Change the rule list in `pyproject.toml` only when the user agrees, and add a comment for
+every rule that is ignored. Formatting (`ruff format`) is not enforced.
+
 ## CI
 
-`.github/workflows/ci.yml`: tests on Intel macOS (fast to start), shellcheck and a dependency audit on every pull
+`.github/workflows/ci.yml`: tests on Intel macOS (fast to start), ruff, shellcheck and a dependency audit on every pull
 request; the Homebrew install check only when packaging files change (formula, `pyproject.toml`,
 `uv.lock`, the `sysstat` launcher, `paths.py`, the CLI entry points, the version scripts, the workflow),
 always on main, and weekly. Then, on main only, the version and release jobs. If you add a file the

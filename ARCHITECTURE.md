@@ -155,6 +155,15 @@ its changes under Unreleased; the `version` job (or `scripts/bump-version.sh`) m
 version section and updates the compare links (`scripts/changelog.py`). Unreleased versions keep their
 sections; a release uses its version's section as the tag's message and the GitHub release's notes.
 
+**Lint.** Ruff, with its rules in `pyproject.toml` (`[tool.ruff]`), pinned in `uv.lock` like the other dev
+tools, so a developer's `uv run ruff check` and CI's agree. It runs in its own Linux job: it needs nothing
+from macOS, finishes in seconds, and installs only the dev group (the app's dependencies are macOS-only).
+The selected families catch bugs (pyflakes, bugbear, pylint errors and warnings, asyncio), security
+problems (bandit), outdated syntax for Python 3.11 and import order. Rules that fight the code's deliberate
+style are left out: imports inside functions (they keep start-up light), complexity scores and literal
+numbers in tests. A deliberate exception is a `# noqa: CODE (reason)` on its line. Formatting is not
+enforced.
+
 **CI runners.** The tests run on Intel (`macos-15-intel`) on every pull request: GitHub's arm64 macOS
 runners were short of capacity, and jobs waiting for one were cancelled after 15 minutes ("not acquired
 by Runner"); Intel runners start within seconds, and the tests need only uv and Python. Apple Silicon,

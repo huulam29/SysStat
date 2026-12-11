@@ -92,7 +92,7 @@ def bump(version: str, entry: str | None = None, date: str | None = None, root: 
         raise SystemExit(f"{version} is not newer than {old}")
     path = root / "CHANGELOG.md"
     text = path.read_text()
-    head, body, _, _ = changelog.split(text)
+    _head, body, _, _ = changelog.split(text)
     if not changelog.has_entries(body):
         if not entry:
             raise SystemExit("CHANGELOG.md: Unreleased has no entries; list the changes, or pass --entry")

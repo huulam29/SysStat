@@ -79,7 +79,7 @@ def _volume_space(path: str) -> tuple[int, int] | None:
             avail = vals.get("NSURLVolumeAvailableCapacityForImportantUsageKey")
             if total and avail is not None:
                 return int(total), int(avail)
-    except Exception:  # no pyobjc, or the volume went away
+    except Exception:  # noqa: S110 (no pyobjc, or the volume went away: fall back to statvfs below)
         pass
     try:
         st = os.statvfs(path)
@@ -135,7 +135,7 @@ def _taskinfo_reader():
         t, m = me.cpu_times(), me.memory_info()
         if abs(cpu - (t.user + t.system)) < 0.5 and abs(rss - m.rss) < 64 * 1024**2:
             return fast
-    except Exception:
+    except Exception:  # noqa: S110 (the fast reader is unusable here: use psutil)
         pass
 
     def public(pid: int) -> tuple[float, int]:
