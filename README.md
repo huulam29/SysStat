@@ -32,8 +32,13 @@ How it is built, and why: see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ```bash
 brew tap huulam29/spike-log https://github.com/huulam29/SysStat
+brew trust --formula huulam29/spike-log/spike-log
 brew install spike-log
 ```
+
+Homebrew installs only from taps and formulae you trust; `brew trust --formula` trusts this one formula,
+not everything in the tap. On an older Homebrew that answers "Unknown command: trust",
+skip that line: it doesn't need it.
 
 Then run `spike-log`, and start the menu bar app from its **Menu bar** tab (or `spike-log start`;
 `spike-log install-agent` to start it at login). Homebrew does not start it for you.
@@ -50,7 +55,8 @@ Homebrew builds the formula from source, so it needs current Command Line Tools
 spike-log was called SysStat before 0.3.0. The first `spike-log` command you run moves your settings,
 history and logs to their new folders, replaces the old login item with the new one (if start at
 login was on), and stops the old menu bar app. With Homebrew, `brew update && brew upgrade` installs
-`spike-log` in place of `sysstat`; from a git checkout, pull and run `./install.sh` again.
+`spike-log` in place of `sysstat` (if Homebrew refuses the tap, run
+`brew trust --formula huulam29/sysstat/spike-log` first); from a git checkout, pull and run `./install.sh` again.
 
 ### From a git checkout
 

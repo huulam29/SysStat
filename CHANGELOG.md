@@ -11,6 +11,11 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
 
 ## [Unreleased]
 
+### Fixed
+
+- Homebrew install instructions: current Homebrew installs only trusted formulae from other taps, so
+  `brew tap` and `brew install` alone failed. The README now adds `brew trust --formula` for spike-log.
+
 ## [0.3.0] - 2026-12-11
 
 ### Changed

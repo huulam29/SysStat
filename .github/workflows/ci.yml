@@ -303,6 +303,7 @@ jobs:
       - name: brew tap and install
         run: |
           brew tap "$GITHUB_REPOSITORY_OWNER/spike-log" "https://github.com/$GITHUB_REPOSITORY"
+          brew trust --formula "$GITHUB_REPOSITORY_OWNER/spike-log/spike-log"  # D-044
           brew install spike-log
       - name: Installed version
         run: |
