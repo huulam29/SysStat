@@ -131,9 +131,11 @@ under Unreleased as they are made; `scripts/bump-version.sh` refuses an empty Un
 those entries into a dated version section and updates the compare links. CI's release job uses that
 section as the tag's message and the GitHub release's notes.
 
-**CI runners.** Tests run on Apple Silicon (`macos-15`), the platform SysStat is built for. The
-Homebrew jobs run on Intel (`macos-15-intel`): GitHub's arm64 macOS runners were short of capacity and
-jobs waiting for one were cancelled after 15 minutes, while the formula behaves the same on both.
+**CI runners.** The test and Homebrew jobs run on Intel (`macos-15-intel`): GitHub's arm64 macOS
+runners were short of capacity, and jobs waiting for one were cancelled after 15 minutes (every red
+Tests run was that, or a newer push replacing it; none was a test failure). Apple Silicon, the platform
+SysStat is built for, is tested by `apple-silicon.yml` every Monday and on demand, outside the checks a
+merge waits for.
 Pull request runs are cancelled by a newer push; runs on main never are, since one may be releasing.
 
 ## 4. The background process

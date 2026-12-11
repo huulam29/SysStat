@@ -55,7 +55,7 @@ def test_short_lived_processes_are_counted():
     time.sleep(0.2)
     burn = "import time\nt=time.time()+1.0\nwhile time.time()<t: pass"
     proc = subprocess.Popen([sys.executable, "-c", burn])
-    time.sleep(0.5)  # started after the previous sample, still running at this one
+    time.sleep(0.8)  # started after the previous sample, still running at this one (slow CI included)
     snap = c.sample()
     proc.wait()
     child = [a for a in snap.apps if a.name.lower().startswith("python")]

@@ -21,8 +21,9 @@ CI tags the version and publishes its GitHub release with the section as notes.
 
 ### Fixed
 
-- CI's Homebrew job no longer fails waiting for a runner: it runs on Intel macOS, as GitHub's Apple
-  Silicon runners were short of capacity. Runs on main are no longer cancelled by the next push.
+- CI's test and Homebrew jobs no longer fail waiting for a runner: they run on Intel macOS, as GitHub's
+  Apple Silicon runners were short of capacity. Apple Silicon is tested weekly and on demand by a
+  separate workflow. Runs on main are no longer cancelled by the next push.
 
 ## [0.2.0] - 2026-12-11
 
