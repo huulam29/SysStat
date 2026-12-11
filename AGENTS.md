@@ -59,6 +59,18 @@ workflows, the Homebrew formula and `pyproject.toml`, and `scripts/check_comment
   design, DECISIONS.md for every decision the change makes or replaces.
 - Add or update tests for the behaviour you change; a bug fix gets a test that fails without it.
 
+## Pull request descriptions
+
+Keep them short: a reviewer should take them in at a glance. Use exactly these sections:
+
+- **Why**: two sentences on why this pull request exists.
+- **What changes**: a high-level summary in 2-4 sentences or bullets. Not a file-by-file list.
+- **Result**: what is different once it is merged, at most 5 bullets.
+- **Testing metrics**: measurable numbers (tests passed, time, CPU or memory before and after, run
+  times) and which tests and checks were run, at most 10 bullets.
+
+Details beyond that belong in the commits, DECISIONS.md or ARCHITECTURE.md, not the description.
+
 ## Versions and releases (don't do CI's job)
 
 - **Don't change the version** in `pyproject.toml`, `uv.lock` or the changelog headings yourself. After
