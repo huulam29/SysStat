@@ -63,6 +63,23 @@ history and logs to their new folders, replaces the old login item with the new 
 login was on), and stops the old menu bar app. With Homebrew, `brew update && brew upgrade` installs
 `spike-log` in place of `sysstat`; from a git checkout, pull and run `./install.sh` again.
 
+## Install with Homebrew
+
+```bash
+brew tap huulam29/spike-log https://github.com/huulam29/SysStat
+brew trust --formula huulam29/spike-log/spike-log
+brew install spike-log
+```
+
+Homebrew installs only from taps and formulae you trust; `brew trust --formula` trusts this one formula,
+not everything in the tap (D-044). On an older Homebrew that answers "Unknown command: trust", skip that
+line: it doesn't need it. Homebrew builds the formula from source, so it needs current Command Line
+Tools (Software Update, or `xcode-select --install`).
+
+- Upgrade: `brew update && brew upgrade spike-log`, then `spike-log stop && spike-log start`.
+- Homebrew does not start the menu bar app: run `spike-log start`, and `spike-log install-agent` to
+  start it at login.
+
 ## Install from a git checkout
 
 ```bash
