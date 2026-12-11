@@ -67,14 +67,12 @@ class HistoryView(Vertical):
 
     DEFAULT_CSS = """
     HistoryView { padding: 0 1; }
-    #hist-top { height: auto; }
-    #hist-left { width: 1fr; height: auto; }
-    #hist-bar { height: auto; }
+    #hist-top { height: 6; }
     #hist-range { width: 24; }
     #hist-status { width: 1fr; padding: 0 2; color: $text-muted; }
     #hist-chart { height: 14; border: round $primary; }
     #hist-chart:focus { border: round $accent; }
-    #hist-detail { width: 46; height: 17; border: round $primary; padding: 0 1; overflow-y: auto; margin-left: 1; }
+    #hist-detail { width: 46; height: 6; border: round $primary; padding: 0 1; overflow-y: auto; margin-left: 1; }
     #hist-tabs { height: 1fr; }
     #self-summary { height: auto; padding: 0 1; }
     #self-chart { height: 1fr; min-height: 8; }
@@ -90,16 +88,15 @@ class HistoryView(Vertical):
         self.rank_kind = "cpu"
 
     def compose(self) -> ComposeResult:
+        # Top row: range selector, status, Details (right). Then the chart and tables, full width.
         with Horizontal(id="hist-top"):
-            with Vertical(id="hist-left"):
-                with Horizontal(id="hist-bar"):
-                    yield Select([(label, sec) for label, sec in RANGES], value=self.range, allow_blank=False,
-                                 id="hist-range")
-                    yield Static(id="hist-status")
-                yield Chart(id="hist-chart")
+            yield Select([(label, sec) for label, sec in RANGES], value=self.range, allow_blank=False,
+                         id="hist-range")
+            yield Static(id="hist-status")
             yield Static("Select a spike, or focus the chart and use ←/→ to move through time.\n\n"
                          "Press Enter on an app in the ranking tabs (or on an app spike) to see that app's "
                          "own history.", id="hist-detail")
+        yield Chart(id="hist-chart")
         with TabbedContent(id="hist-tabs"):
             with TabPane("Spikes", id="tab-spikes"):
                 yield DataTable(id="spikes", cursor_type="row", zebra_stripes=True)

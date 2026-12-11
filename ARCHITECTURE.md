@@ -251,8 +251,8 @@ UI decisions made along the way:
 - Chart x-axis labels are computed by SysStat, not by plotext's date parser, which ignored the local
   timezone (labels were 7 hours off).
 - The Spikes table only moves the chart cursor when the user highlights a row (not when it refills).
-- Details sits in the top-right corner beside the range selector and chart, so the tables below get
-  the full width (user request).
+- Details sits at the right of the range selector row (6 rows tall, scrolls), so the chart and the
+  tables below get the full width (user request, from a mock-up).
 - History hints point to the Menu bar tab when no recent records exist.
 
 ## 7. SysStat's own footprint
