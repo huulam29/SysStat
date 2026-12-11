@@ -57,8 +57,8 @@ dev: `pytest`, `pytest-asyncio`. No database server, Docker, Node, root or Homeb
 ```
 Formula/sysstat.rb      Homebrew formula (this repo is its tap)
 CHANGELOG.md            changes per version (Keep a Changelog); Unreleased until a release
-scripts/release.sh      tag a version and update the formula's URL + sha256
-scripts/changelog.py    moves Unreleased into the version's section during a release
+scripts/bump-version.sh prepare a version in a pull request (changelog, pyproject, uv.lock, formula tag)
+scripts/changelog.py    moves Unreleased into the version's section; prints a version's notes
 sysstat                 bash launcher (follows symlinks, runs .venv/bin/python -m sysstat)
 install.sh              uv sync, link ~/.local/bin/sysstat, create config, install LaunchAgent (--no-agent to skip)
 uninstall.sh            remove agent and link; --purge also deletes config, history, logs
@@ -99,8 +99,16 @@ Two ways to install, which should not be mixed (each puts its own `sysstat` on P
 Homebrew decisions (asked and confirmed):
 - **The formula lives in this repository** (`Formula/sysstat.rb`), so this repo is also the tap; no
   separate `homebrew-tap` repository to maintain.
-- **Tagged releases.** The formula pins GitHub's archive for a tag `vX.Y.Z` and its sha256.
-  `scripts/release.sh X.Y.Z` does the whole release; `brew upgrade` picks it up.
+- **Tagged releases, made by CI.** The formula installs git tag `vX.Y.Z` (`url "….git", tag:`). A
+  version is prepared in a pull request (`scripts/bump-version.sh X.Y.Z`: changelog section,
+  `pyproject.toml`, `uv.lock`, formula tag; a test keeps the formula's tag equal to the version). After
+  the merge, CI's `release` job runs once all checks pass: if the version has no tag yet it creates the
+  annotated tag on the merge commit and the GitHub release (notes = the changelog section), then the
+  `released` job runs `brew tap` + `brew install` against it. Other pushes release nothing.
+  Why a git tag and not the archive + sha256: the repository's ruleset lets nothing but pull requests
+  (and admins) change any branch, so CI can't commit a checksum after tagging; and the checksum can't
+  be written before the merge, because GitHub's archives embed the commit id. A tag needs neither.
+  `brew upgrade` picks the new version up after `brew update`.
 - **The repository is to be public** so Homebrew can download the archive without credentials.
   (Keeping it private and cloning via git with the keychain login was the alternative.) The visibility
   change is made by the owner on GitHub, not by tooling.
@@ -118,10 +126,15 @@ checkout has no `SYSSTAT_LAUNCHER` and uses the project's own launcher.
 
 `sysstat --version` reads the installed package version; the formula's test checks it.
 
-**Changelog.** `CHANGELOG.md` follows Keep a Changelog. Changes are added under Unreleased as they
-are made; `scripts/release.sh` refuses to release with an empty Unreleased, then moves those entries
-into a dated version section, uses them as the annotated tag's message, and updates the
-compare links.
+**Changelog.** `CHANGELOG.md` follows Keep a Changelog, newest version first. Changes are added
+under Unreleased as they are made; `scripts/bump-version.sh` refuses an empty Unreleased, then moves
+those entries into a dated version section and updates the compare links. CI's release job uses that
+section as the tag's message and the GitHub release's notes.
+
+**CI runners.** Tests run on Apple Silicon (`macos-15`), the platform SysStat is built for. The
+Homebrew jobs run on Intel (`macos-15-intel`): GitHub's arm64 macOS runners were short of capacity and
+jobs waiting for one were cancelled after 15 minutes, while the formula behaves the same on both.
+Pull request runs are cancelled by a newer push; runs on main never are, since one may be releasing.
 
 ## 4. The background process
 

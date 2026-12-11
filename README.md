@@ -153,17 +153,19 @@ bottom of the menu bar menu. `sysstat status` and the dashboard's Menu bar tab a
 menu bar app is running, and say so when it is older than the installed one (after an upgrade it keeps
 running until it is restarted).
 
-### Releasing a version (Homebrew)
+### Releasing a version
 
-On a clean, up-to-date `main`, with this release's changes listed under Unreleased:
+Releases are made by CI; nothing is pushed by hand. On a branch, with this version's changes listed
+under Unreleased in the changelog:
 
 ```bash
-scripts/release.sh 0.3.0
+scripts/bump-version.sh 0.3.0
 ```
 
-It moves the Unreleased entries into a dated `0.3.0` section of the changelog (or uses the `0.3.0`
-section if the pull request already wrote one), sets the version,
-runs the tests, tags `v0.3.0` with those entries as its notes, pushes, downloads GitHub's archive for the tag,
-writes its URL and sha256 into `Formula/sysstat.rb`, and pushes that. If the archive download fails
-(for example while the repository is private), the tag stays pushed; rerun the last part with
-`scripts/release.sh --formula-only 0.3.0`.
+It moves the Unreleased entries into a dated `0.3.0` section and sets 0.3.0 in `pyproject.toml`,
+`uv.lock` and the Homebrew formula (which installs tag `v0.3.0`). Commit, push and open a pull request.
+When it is merged, CI runs the checks, sees that `v0.3.0` doesn't exist yet, tags the merge commit,
+publishes the GitHub release with the changelog section as its notes, and checks that
+`brew install sysstat` installs 0.3.0. Users get it with `brew update && brew upgrade sysstat`.
+Merges that don't change the version release nothing. If a release step fails, fix the cause and
+re-run the workflow on main (Actions › CI › Run workflow): it releases any version that has no tag yet.

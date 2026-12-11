@@ -5,10 +5,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 [Semantic Versioning](https://semver.org/).
 
 Add entries under **Unreleased** as you make changes, grouped as Added, Changed, Deprecated, Removed,
-Fixed or Security. `scripts/release.sh X.Y.Z` turns that section into the version's section, dated,
-uses it as the tag's release notes, and starts a new empty Unreleased section.
+Fixed or Security. `scripts/bump-version.sh X.Y.Z` (in a pull request) turns that section into the
+version's section, dated, and starts a new empty Unreleased section. When that pull request is merged,
+CI tags the version and publishes its GitHub release with the section as notes.
 
 ## [Unreleased]
+
+### Changed
+
+- Releases are automatic: a pull request prepares a version with `scripts/bump-version.sh X.Y.Z`, and
+  after it is merged CI tags `vX.Y.Z`, publishes the GitHub release and checks `brew install` from it.
+  Pushes that don't change the version release nothing. `scripts/release.sh` is gone.
+- The Homebrew formula installs the release's git tag, so it needs no checksum and no commit after a
+  release.
+
+### Fixed
+
+- CI's Homebrew job no longer fails waiting for a runner: it runs on Intel macOS, as GitHub's Apple
+  Silicon runners were short of capacity. Runs on main are no longer cancelled by the next push.
 
 ## [0.2.0] - 2026-12-11
 

@@ -11,7 +11,9 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A new push to a pull request replaces its running checks. Runs on main are never cancelled:
+  # one of them may be releasing.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -20,7 +22,7 @@ jobs:
     runs-on: macos-15  # pinned: macos-latest moves to new images, and its queue can stall during rollouts
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
@@ -36,7 +38,7 @@ jobs:
     runs-on: ubuntu-latest  # has shellcheck preinstalled
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Syntax and shellcheck
         run: |
           shopt -s nullglob
@@ -53,7 +55,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
       - name: Export locked requirements
         run: uv export --frozen --format requirements-txt --no-emit-project -o "$RUNNER_TEMP/requirements.txt"
@@ -62,15 +64,18 @@ jobs:
 
   formula:
     name: Homebrew formula
-    # Installs the formula for real, built from this checkout (packed as the release archive would be).
-    runs-on: macos-15  # pinned: macos-latest moves to new images, and its queue can stall during rollouts
+    # Installs the formula for real, built from this checkout (packed as a release would be).
+    # Intel runner: GitHub's Apple Silicon (arm64) runners are short of capacity, and jobs waiting for
+    # one were cancelled after 15 minutes ("not acquired by Runner ... even after multiple attempts").
+    # The formula is architecture-independent (Python + uv), so Intel checks it just as well.
+    runs-on: macos-15-intel
     timeout-minutes: 30
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
       HOMEBREW_NO_ANALYTICS: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Is there a formula?
         id: formula
         run: |
@@ -81,8 +86,13 @@ jobs:
           fi
       - name: brew style
         if: steps.formula.outputs.present == 'true'
-        # The checksum is a placeholder until scripts/release.sh fills it in.
-        run: brew style --except-cops FormulaAudit/Checksum,FormulaAudit/ChecksumCase Formula/sysstat.rb
+        run: brew style Formula/sysstat.rb
+      - name: Formula tag matches the version
+        if: steps.formula.outputs.present == 'true'
+        run: |
+          version=$(sed -nE 's/^version = "([^"]+)"/\1/p' pyproject.toml)
+          grep -q "tag: \"v$version\"" Formula/sysstat.rb \
+            || { echo "::error file=Formula/sysstat.rb::The formula's tag is not v$version (pyproject.toml). Use scripts/bump-version.sh."; exit 1; }
       - name: Build a test tap from this checkout
         if: steps.formula.outputs.present == 'true'
         run: |
@@ -94,8 +104,9 @@ jobs:
           sha=$(shasum -a 256 "$work/SysStat-$version.tar.gz" | cut -d' ' -f1)
           brew tap-new --no-git local/sysstat-ci
           tap="$(brew --repository)/Library/Taps/local/homebrew-sysstat-ci"
-          sed -E -e "s|^  url \".*\"|  url \"file://$work/SysStat-$version.tar.gz\"|" \
-                 -e "s|^  sha256 \".*\"|  sha256 \"$sha\"|" Formula/sysstat.rb > "$tap/Formula/sysstat.rb"
+          # The formula downloads the release's git tag; here it gets this checkout's files instead.
+          perl -pe "s|^  url .*|  url \"file://$work/SysStat-$version.tar.gz\"\n  sha256 \"$sha\"|" \
+            Formula/sysstat.rb > "$tap/Formula/sysstat.rb"
           grep -nE '^  (url|sha256)' "$tap/Formula/sysstat.rb"
       - name: brew install
         if: steps.formula.outputs.present == 'true'
@@ -118,3 +129,77 @@ jobs:
           kill -TERM "$pid"; wait "$pid" || true
           cat "$RUNNER_TEMP/daemon.log"
           sqlite3 "$RUNNER_TEMP/d/history.db" "select count(*) from samples" | grep -qv '^0$'
+
+  release:
+    name: Release
+    # After a merge to main: if pyproject.toml's version has no tag yet, tag this commit and publish
+    # the GitHub release, with the version's CHANGELOG.md section as notes. Any other push releases
+    # nothing. A new version is prepared in a pull request with scripts/bump-version.sh.
+    needs: [test, shell, audit, formula]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write  # push the tag, create the release
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    outputs:
+      released: ${{ steps.version.outputs.new }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # with tags
+      - name: Is this a new version?
+        id: version
+        run: |
+          version=$(sed -nE 's/^version = "([^"]+)"/\1/p' pyproject.toml)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::v$version is already released; nothing to release."
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Releasing v$version."
+          fi
+      - name: Tag and publish
+        if: steps.version.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python3 scripts/changelog.py notes "$VERSION" > "$RUNNER_TEMP/notes.md" \
+            || { echo "::error file=CHANGELOG.md::No ## [$VERSION] section with entries."; exit 1; }
+          grep -q "tag: \"v$VERSION\"" Formula/sysstat.rb \
+            || { echo "::error file=Formula/sysstat.rb::The formula's tag is not v$VERSION."; exit 1; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # --cleanup=whitespace: keep the notes' "### Added" headings (git strips '#' lines by default).
+          { echo "SysStat $VERSION"; echo; cat "$RUNNER_TEMP/notes.md"; } \
+            | git tag -a --cleanup=whitespace "v$VERSION" "$GITHUB_SHA" -F -
+          git push origin "refs/tags/v$VERSION"
+          gh release create "v$VERSION" --verify-tag --title "SysStat $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+
+  released:
+    name: brew install (released version)
+    # What users run, against the new tag: tap this repository and install from it.
+    needs: release
+    if: needs.release.outputs.released == 'true'
+    runs-on: macos-15-intel  # see the formula job
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+      VERSION: ${{ needs.release.outputs.version }}
+    steps:
+      - name: brew tap and install
+        run: |
+          brew tap "$GITHUB_REPOSITORY_OWNER/sysstat" "https://github.com/$GITHUB_REPOSITORY"
+          brew install sysstat
+      - name: Installed version
+        run: |
+          sysstat --version
+          [ "$(sysstat --version)" = "sysstat $VERSION" ]
+          brew test sysstat

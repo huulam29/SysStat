@@ -1,9 +1,9 @@
 class Sysstat < Formula
   desc "System monitor for macOS: menu bar, threshold alerts, 7-day per-app history"
   homepage "https://github.com/huulam29/SysStat"
-  # Updated by scripts/release.sh for each tagged version.
-  url "https://github.com/huulam29/SysStat/archive/refs/tags/v0.2.0.tar.gz"
-  sha256 "30d74fb5cbf7f75471d9fd91e1adf55e2077bf6ef0065185dde2e6b19f132491"
+  # The tag is the version in pyproject.toml (scripts/bump-version.sh sets both). CI creates the tag
+  # when that version is merged to main, so this file needs no change after a release.
+  url "https://github.com/huulam29/SysStat.git", tag: "v0.2.0"
 
   depends_on "uv" => :build
   depends_on :macos
