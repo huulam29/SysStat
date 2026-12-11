@@ -39,3 +39,12 @@ def test_watcher_reloads(tmp_path):
     os.utime(p, (1, 1))  # force a different mtime
     assert w.poll()
     assert w.config.alerts.cpu.threshold == 50
+
+
+def test_launcher_override(monkeypatch):
+    from sysstat import paths
+
+    monkeypatch.delenv("SYSSTAT_LAUNCHER", raising=False)
+    assert paths.launcher() == paths.project_dir() / "sysstat"
+    monkeypatch.setenv("SYSSTAT_LAUNCHER", "/opt/homebrew/opt/sysstat/bin/sysstat")
+    assert str(paths.launcher()) == "/opt/homebrew/opt/sysstat/bin/sysstat"

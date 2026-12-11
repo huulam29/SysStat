@@ -55,6 +55,8 @@ dev: `pytest`, `pytest-asyncio`. No database server, Docker, Node, root or Homeb
 ## 3. Source layout
 
 ```
+Formula/sysstat.rb      Homebrew formula (this repo is its tap)
+scripts/release.sh      tag a version and update the formula's URL + sha256
 sysstat                 bash launcher (follows symlinks, runs .venv/bin/python -m sysstat)
 install.sh              uv sync, link ~/.local/bin/sysstat, create config, install LaunchAgent (--no-agent to skip)
 uninstall.sh            remove agent and link; --purge also deletes config, history, logs
@@ -81,6 +83,37 @@ src/sysstat/
   tui/menubar.py        Menu bar tab (purpose, status, controls, SysStat's own usage)
 tests/                  pytest suite (unit + Textual pilot tests); never touches real config/history
 ```
+
+## 3a. Distribution
+
+Two ways to install, which should not be mixed (each puts its own `sysstat` on PATH):
+
+| Method | For | How |
+|---|---|---|
+| **Homebrew** | Normal use | `brew tap huulam29/sysstat https://github.com/huulam29/SysStat`, `brew install sysstat` |
+| **git checkout + `install.sh`** | Development | uv venv in the project, `~/.local/bin/sysstat` symlink |
+
+Homebrew decisions (asked and confirmed):
+- **The formula lives in this repository** (`Formula/sysstat.rb`), so this repo is also the tap; no
+  separate `homebrew-tap` repository to maintain.
+- **Tagged releases.** The formula pins GitHub's archive for a tag `vX.Y.Z` and its sha256.
+  `scripts/release.sh X.Y.Z` does the whole release; `brew upgrade` picks it up.
+- **The repository is to be public** so Homebrew can download the archive without credentials.
+  (Keeping it private and cloning via git with the keychain login was the alternative.) The visibility
+  change is made by the owner on GitHub, not by tooling.
+- **Start at login stays with SysStat**, not `brew services`: one mechanism (the Menu bar tab /
+  `sysstat install-agent`), no competing launchd jobs. Homebrew prints caveats on how to start it,
+  restart after upgrades, and remove the login item before uninstalling.
+
+How the formula builds: it copies the source to `libexec`, then runs `uv sync --frozen --no-dev
+--no-editable` with Homebrew's `python@3.14` (`UV_PYTHON_DOWNLOADS=never`), so dependencies come from
+the pinned `uv.lock` as binary wheels. uv is a build-only dependency. `bin/sysstat` is a wrapper that
+sets **`SYSSTAT_LAUNCHER`** to the stable `/opt/homebrew/opt/sysstat/bin/sysstat`; SysStat uses that
+path (via `paths.launcher()`) in the LaunchAgent plist, for detached starts and for "Open dashboard",
+so the login item keeps working after `brew upgrade` changes the versioned Cellar folder. A git
+checkout has no `SYSSTAT_LAUNCHER` and uses the project's own launcher.
+
+`sysstat --version` reads the installed package version; the formula's test checks it.
 
 ## 4. The background process
 
@@ -292,3 +325,7 @@ tab rendered from Textual.
 - The fast process reader uses a private psutil function; it is verified at start-up and falls back
   automatically, but a psutil upgrade could make it slower (never wrong).
 - The menu bar item has been verified by its code running without errors, not by a visual check.
+- A full `brew install` has not been run end to end on the development Mac: Homebrew stopped because
+  that Mac's Command Line Tools were outdated (it requires current ones to build any formula from
+  source). The formula's steps were verified by hand: uv build from the lock with Python 3.14,
+  wrapper, `SYSSTAT_LAUNCHER`, `--version`, and a daemon start/stop.
