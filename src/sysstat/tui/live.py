@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import deque
 
+from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
@@ -11,11 +12,13 @@ from textual.widgets import DataTable, Label, Sparkline, Static
 
 from .. import mempressure
 from ..collector import Collector, Snapshot
-from .common import bar, fmt_bytes
+from .common import bar, fmt_bytes, set_column_label
 
 INTERVAL = 2.0
 HISTORY = 150  # 5 minutes at 2s
 ROWS = 60
+SORT_MARK = " ▼"  # on the column the table is sorted by (highest first)
+SORT_COLUMNS = {"cpu": "CPU %", "mem": "Memory"}
 
 
 class LiveView(Vertical):
@@ -54,9 +57,11 @@ class LiveView(Vertical):
     def on_mount(self) -> None:
         table = self.query_one("#live-apps", DataTable)
         table.add_column("App", key="app", width=40)
-        table.add_column("CPU %", key="cpu")
-        table.add_column("Memory", key="mem")
+        # Added with the sort mark so each column is wide enough for it; _show_sort sets the labels.
+        table.add_column(SORT_COLUMNS["cpu"] + SORT_MARK, key="cpu")
+        table.add_column(SORT_COLUMNS["mem"] + SORT_MARK, key="mem")
         table.add_column("Processes", key="procs")
+        self._show_sort()
         self.set_timer(1.0, self.refresh_data)  # first value needs a baseline
         self.set_interval(INTERVAL, self._tick)
 
@@ -69,7 +74,15 @@ class LiveView(Vertical):
 
     def action_toggle_sort(self) -> None:
         self.sort_by = "mem" if self.sort_by == "cpu" else "cpu"
+        self._show_sort()
         self.refresh_data()
+
+    def _show_sort(self) -> None:
+        """Mark the column the table is sorted by: bold, with ▼ (highest first)."""
+        table = self.query_one("#live-apps", DataTable)
+        for key, label in SORT_COLUMNS.items():
+            text = Text(label + SORT_MARK, style="bold") if key == self.sort_by else Text(label)
+            set_column_label(table, key, text)
 
     def refresh_data(self) -> None:
         snap = self.collector.sample()

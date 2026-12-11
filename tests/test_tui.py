@@ -409,3 +409,25 @@ async def test_app_history_screen_has_a_kill_button(tmp_path, sleeper):
         await pilot.press("escape")
         await pilot.pause()
         assert proc.poll() is None  # nothing was killed
+
+
+async def test_live_table_marks_the_sort_column(tmp_path):
+    from sysstat.tui.live import LiveView
+
+    app = SysStatApp(store=Store(tmp_path / "h.db"))
+    async with app.run_test(size=(160, 50)) as pilot:
+        await pilot.pause(1.5)
+        table = app.query_one("#live-apps")
+
+        def header() -> str:
+            return "".join(seg.text for seg in table.render_line(0))
+
+        assert app.query_one(LiveView).sort_by == "cpu"
+        assert "CPU % ▼" in header() and "Memory ▼" not in header()
+        table.focus()  # `s` is the Live view's key
+        await pilot.press("s")
+        await pilot.pause()
+        assert "Memory ▼" in header() and "CPU % ▼" not in header()
+        await pilot.press("s")
+        await pilot.pause()
+        assert "CPU % ▼" in header() and "Memory ▼" not in header()

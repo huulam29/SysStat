@@ -20,6 +20,8 @@ uses it as the tag's release notes, and starts a new empty Unreleased section.
   WindowServer, Dock, Finder, menu bar), SysStat itself, the terminal running the dashboard, and
   other users' (system) processes.
 - Each Quit and Force Quit is saved in the history and listed in the Alerts tab ("You: quit").
+- Live tab: the column the app table is sorted by is marked with ▼ in its header ("CPU % ▼" or
+  "Memory ▼"); `s` switches it.
 
 ## [0.2.0] - 2026-12-11
 
