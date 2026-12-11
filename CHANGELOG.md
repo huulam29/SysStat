@@ -13,6 +13,16 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
 
 ### Added
 
+- DECISIONS.md: the reasons behind the code, numbered so the code can point to them. The code no longer
+  carries explanatory comments; the lint check (`scripts/lint.sh`, and CI) fails on new ones, allowing only
+  tool pragmas and short references such as `# D-014`.
+- `--help` for `install.sh`, `uninstall.sh`, `scripts/bump-version.sh` and `scripts/setup-release-bot.sh`;
+  an unknown option now prints the usage instead of being ignored.
+
+## [0.2.1] - 2026-12-11
+
+### Added
+
 - Kill an app from the dashboard: press `k` ("Kill-it") on an app in the Live tab, or use the
   **Kill-it** button (or `k`) on the app's history screen, which Enter opens.
   SysStat confirms first (Cancel is the default), asks the app to quit as ⌘Q does, and offers
@@ -26,12 +36,6 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
 
 - Lint rules (ruff, configured in `pyproject.toml`), checked by CI on every pull request: likely bugs,
   security checks, outdated syntax, import order and more. It replaces pyflakes.
-
-- DECISIONS.md: the reasons behind the code, numbered so the code can point to them. The code no longer
-  carries explanatory comments; the lint check (`scripts/lint.sh`, and CI) fails on new ones, allowing only
-  tool pragmas and short references such as `# D-014`.
-- `--help` for `install.sh`, `uninstall.sh`, `scripts/bump-version.sh` and `scripts/setup-release-bot.sh`;
-  an unknown option now prints the usage instead of being ignored.
 
 ### Changed
 
@@ -126,6 +130,7 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
 - CI: tests and lint on macOS, shell script checks, dependency vulnerability audit, and a full
   Homebrew install check; Dependabot updates.
 
-[Unreleased]: https://github.com/huulam29/SysStat/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/huulam29/SysStat/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/huulam29/SysStat/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/huulam29/SysStat/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/huulam29/SysStat/releases/tag/v0.1.0
