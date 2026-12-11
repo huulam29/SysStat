@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to spike-log (called SysStat before 0.3.0) are recorded here, newest first.
+All notable changes to spike-log are recorded here, newest first.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
@@ -10,6 +10,11 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
 (tag, GitHub release, Homebrew) only when asked; see docs/guides/releasing.md.
 
 ## [Unreleased]
+
+### Removed
+
+- The automatic move from the old name: installs still on it are no longer moved over by themselves.
+  The GitHub repository is now `huulam29/spike-log`; the old address redirects.
 
 ### Changed
 
@@ -56,10 +61,10 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
 
 - Kill an app from the dashboard: press `k` ("Kill-it") on an app in the Live tab, or use the
   **Kill-it** button (or `k`) on the app's history screen, which Enter opens.
-  SysStat confirms first (Cancel is the default), asks the app to quit as ⌘Q does, and offers
+  spike-log confirms first (Cancel is the default), asks the app to quit as ⌘Q does, and offers
   Force Quit only if it is still running 5 seconds later. It never quits anything on its own.
 - Apps that can't be quit are refused with the reason: the desktop and session (loginwindow,
-  WindowServer, Dock, Finder, menu bar), SysStat itself, the terminal running the dashboard, and
+  WindowServer, Dock, Finder, menu bar), spike-log itself, the terminal running the dashboard, and
   other users' (system) processes.
 - Each Quit and Force Quit is saved in the history and listed in the Alerts tab ("You: quit").
 - Live tab: the column the app table is sorted by is marked with ▼ in its header ("CPU % ▼" or
@@ -104,7 +109,7 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
   A repeat of the same alert updates its card. Settings › "Keep alerts on screen until dismissed"
   switches back to banners.
 - Database schema version (`PRAGMA user_version`).
-- The version is shown in the dashboard header, in the menu bar menu and by `sysstat status`, along
+- The version is shown in the dashboard header, in the menu bar menu and by `spike-log status`, along
   with the running menu bar app's version, so you can tell when it needs a restart after an upgrade.
 
 ### Changed
@@ -125,9 +130,9 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
 - A spike open when the Mac went to sleep no longer stretches across the sleep.
 - A database error no longer stops the alert notification, and a failed spike write is retried.
 - A damaged history database is set aside and a new one started, instead of a crash loop.
-- `sysstat cleanup` no longer closes the running daemon's open spikes.
+- `spike-log cleanup` no longer closes the running daemon's open spikes.
 - SIGTERM stops the menu bar app at once (it waited for the next timer).
-- The daemon no longer refuses to start when `sysstat status` or the dashboard checks the lock at the
+- The daemon no longer refuses to start when `spike-log status` or the dashboard checks the lock at the
   same moment.
 - History tab: Details at a zoomed-out point show the apps of the peak that is drawn; the cursor,
   the selected spike and the scroll position stay put when the data refreshes. The Alerts tab and an
@@ -148,24 +153,24 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
   system CPU, memory, memory pressure, disk free, and per-app CPU and memory.
 - Spike records naming the apps responsible for each threshold breach.
 - Terminal dashboard (Textual) with Live, History, Alerts, Settings and Menu bar tabs.
-- History tab: CPU and memory charts with a cursor, spike list, app rankings, and SysStat's own usage.
+- History tab: CPU and memory charts with a cursor, spike list, app rankings, and spike-log's own usage.
 - Per-app history: press Enter on an app in Live or History to see its usage and spikes over
   1 hour to 7 days.
-- Settings in `~/.config/sysstat/config.toml`, editable from the dashboard and reloaded without a restart.
+- Settings in `~/.config/spike-log/config.toml`, editable from the dashboard and reloaded without a restart.
 - Menu bar tab to start and stop the menu bar app and turn start at login on or off (launchd agent).
-- SysStat records its own CPU and memory use, so it can be checked if it ever contributes to a spike.
+- spike-log records its own CPU and memory use, so it can be checked if it ever contributes to a spike.
 - Daily database cleanup: pruning past the retention period and compacting.
-- Install with Homebrew (`brew tap huulam29/sysstat https://github.com/huulam29/SysStat`), or from a
+- Install with Homebrew (`brew tap huulam29/spike-log https://github.com/huulam29/spike-log`), or from a
   git checkout with `install.sh`.
-- `sysstat --version`.
+- `spike-log --version`.
 - CI: tests and lint on macOS, shell script checks, dependency vulnerability audit, and a full
   Homebrew install check; Dependabot updates.
 
-[Unreleased]: https://github.com/huulam29/SysStat/compare/v0.3.0...HEAD
-[0.3.0]: https://github.com/huulam29/SysStat/compare/v0.2.4...v0.3.0
-[0.2.4]: https://github.com/huulam29/SysStat/compare/v0.2.3...v0.2.4
-[0.2.3]: https://github.com/huulam29/SysStat/compare/v0.2.2...v0.2.3
-[0.2.2]: https://github.com/huulam29/SysStat/compare/v0.2.1...v0.2.2
-[0.2.1]: https://github.com/huulam29/SysStat/compare/v0.2.0...v0.2.1
-[0.2.0]: https://github.com/huulam29/SysStat/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/huulam29/SysStat/releases/tag/v0.1.0
+[Unreleased]: https://github.com/huulam29/spike-log/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/huulam29/spike-log/compare/v0.2.4...v0.3.0
+[0.2.4]: https://github.com/huulam29/spike-log/compare/v0.2.3...v0.2.4
+[0.2.3]: https://github.com/huulam29/spike-log/compare/v0.2.2...v0.2.3
+[0.2.2]: https://github.com/huulam29/spike-log/compare/v0.2.1...v0.2.2
+[0.2.1]: https://github.com/huulam29/spike-log/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/huulam29/spike-log/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/huulam29/spike-log/releases/tag/v0.1.0

@@ -26,7 +26,7 @@ VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 PYPROJECT_RE = re.compile(r'^version = "([^"]+)"', re.M)
 FORMULA_RE = re.compile(r'^(  url "[^"]+", tag: ")v([^"]+)(")', re.M)
 LOCK_RE = re.compile(r'(\[\[package\]\]\nname = "spike-log"\nversion = ")([^"]+)(")')
-REPO_URL = "https://github.com/huulam29/SysStat"
+REPO_URL = "https://github.com/huulam29/spike-log"
 
 
 def parse(v: str) -> tuple[int, int, int]:

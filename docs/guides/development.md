@@ -17,7 +17,7 @@ uv sync                      # dependencies from uv.lock (never edit uv.lock by 
 `./install.sh` links `spike-log` into `~/.local/bin` and installs the login item; see
 [usage.md](usage.md#install-from-a-git-checkout). To try the daemon by hand without touching your own
 settings and history, set `SPIKE_LOG_CONFIG_DIR`, `SPIKE_LOG_DATA_DIR` and `SPIKE_LOG_LOG_DIR` to a
-scratch folder (set any of them and the SysStat migration is skipped too).
+scratch folder.
 
 ## Tests
 
@@ -50,8 +50,7 @@ scripts/lint.sh              # ruff and the comment check; --fix applies ruff's 
 and the comment check), shellcheck and a dependency audit. A pull request fails on any test failure or
 lint finding.
 
-- The **Homebrew install check** runs only when packaging files change (formula, `formula_renames.json`,
-  `pyproject.toml`, `uv.lock`, the `spike-log` launcher, `paths.py`, `migrate.py`, the CLI entry points,
+- The **Homebrew install check** runs only when packaging files change (formula, `pyproject.toml`, `uv.lock`, the `spike-log` launcher, `paths.py`, the CLI entry points,
   the version scripts, the workflow), before every release, and weekly. Add a file to the `changes` job's
   list if the installed app comes to depend on it in a new way.
 - On `main` only: the version and release jobs ([releasing.md](releasing.md)). A plain merge never waits

@@ -32,11 +32,6 @@ echo "==> Linking spike-log into $BIN_DIR"
 mkdir -p "$BIN_DIR"
 chmod +x "$PROJECT_DIR/spike-log"
 ln -sf "$PROJECT_DIR/spike-log" "$BIN_DIR/spike-log"
-old_link="$BIN_DIR/sysstat"
-if [ -L "$old_link" ] && [ ! -e "$old_link" ]; then
-  rm "$old_link"
-  echo "    Removed $old_link (the old name, SysStat)"
-fi
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
   *) echo "    Note: $BIN_DIR is not on your PATH. Add this to ~/.zshrc:"

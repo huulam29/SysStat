@@ -317,6 +317,8 @@ short-lived row has no owner (`—`), since it is not one user's processes. The 
 the dashboard opens showing everything, as before.
 
 ### D-043: Renamed from SysStat to spike-log, with a one-time migration
+The migration part is superseded by D-046.
+
 `sysstat` is taken: Homebrew's core repository has a `sysstat` formula (the Linux performance tools) and
 PyPI has a `sysstat` package, so the app could never be installed by that name. It is now spike-log:
 `spike-log` for the command, formula, distribution, folders and log file, `spike_log` for the Python
@@ -356,3 +358,13 @@ so nothing said which of them could change. Now:
   process stays in the releasing guide: it is specific to spike-log.
 - The comment checker accepts references to the new documents and principles (`# P3`,
   `# see docs/guides/releasing.md`).
+
+### D-046: No more migration from the old name
+Decided with the owner once their own Mac had moved to spike-log: the code that carried old installs over
+(`migrate.py`, `formula_renames.json`, the old-link cleanup in `install.sh`) and the notes about it are
+removed, along with every other use of the old name except D-043 and the 0.3.0 changelog entry, which
+record the rename. The GitHub repository is renamed to `spike-log` as well; GitHub redirects the old
+address, so existing clones and taps keep working. An install still on the old name has to be moved by
+hand: stop it, remove its login item, and move its three folders to the `spike-log` names.
+`scripts/setup-release-bot.sh` replaces any key whose title ends in "release bot (CI)", which covers the
+key created under the old name.
