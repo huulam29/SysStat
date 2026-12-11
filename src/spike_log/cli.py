@@ -6,7 +6,7 @@ import sys
 import time
 
 from . import config as config_mod
-from . import control, migrate, paths
+from . import control, paths
 
 
 def _run(result: tuple[bool, str]) -> int:
@@ -73,10 +73,6 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("config", help="print the config file path (creates it with defaults)")
     sub.add_parser("cleanup", help="delete expired history and compact the database now (also runs daily)")
     args = ap.parse_args(argv)
-
-    if args.cmd != "daemon":
-        for line in migrate.run():
-            print(line)
 
     if args.cmd in (None, "tui"):
         from .tui.app import run

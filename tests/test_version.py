@@ -86,4 +86,4 @@ def test_set_formula(repo):
     version.set_formula("0.9.1", repo)
     assert version.formula_tag(repo) == "0.9.1"
     formula = (repo / "Formula" / "spike-log.rb").read_text()
-    assert 'url "https://github.com/huulam29/SysStat.git", tag: "v0.9.1"' in formula
+    assert 'url "https://github.com/huulam29/spike-log.git", tag: "v0.9.1"' in formula

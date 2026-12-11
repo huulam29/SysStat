@@ -41,7 +41,7 @@ jobs:
           esac
           changed=$(git diff --name-only HEAD^1 HEAD)
           echo "$changed"
-          if echo "$changed" | grep -qE '^(Formula/|pyproject\.toml$|uv\.lock$|spike-log$|src/spike_log/paths\.py$|src/spike_log/cli\.py$|src/spike_log/__init__\.py$|src/spike_log/__main__\.py$|src/spike_log/migrate\.py$|formula_renames\.json$|scripts/version\.py$|scripts/changelog\.py$|\.github/workflows/ci\.yml$)'; then
+          if echo "$changed" | grep -qE '^(Formula/|pyproject\.toml$|uv\.lock$|spike-log$|src/spike_log/paths\.py$|src/spike_log/cli\.py$|src/spike_log/__init__\.py$|src/spike_log/__main__\.py$|scripts/version\.py$|scripts/changelog\.py$|\.github/workflows/ci\.yml$)'; then
             echo "packaging=true" >> "$GITHUB_OUTPUT"
           else
             echo "packaging=false" >> "$GITHUB_OUTPUT"

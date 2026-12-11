@@ -1,7 +1,7 @@
 class SpikeLog < Formula
   desc "System monitor for macOS: menu bar, threshold alerts, 7-day per-app history"
-  homepage "https://github.com/huulam29/SysStat"
-  url "https://github.com/huulam29/SysStat.git", tag: "v0.3.0"
+  homepage "https://github.com/huulam29/spike-log"
+  url "https://github.com/huulam29/spike-log.git", tag: "v0.3.0"
 
   depends_on "uv" => :build
   depends_on :macos
@@ -26,9 +26,6 @@ class SpikeLog < Formula
     <<~EOS
       Open the dashboard:
         spike-log
-
-      Coming from sysstat? Run spike-log once: it moves your settings, history
-      and start at login over from sysstat, and stops the old menu bar app.
 
       The menu bar app (alerts and history) is not started automatically.
       Start it, and turn on start at login, from the dashboard's "Menu bar" tab, or:
