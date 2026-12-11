@@ -1,14 +1,24 @@
 #!/usr/bin/env bash
-# One-time setup so CI can write versions and releases to main. Run by a repository admin:
-#   scripts/setup-release-bot.sh
-# The repository's ruleset lets only admins change any branch, and CI's own token can't. This creates
-# a deploy key with write access for CI ("SysStat release bot"), stores its private half as the Actions
-# secret RELEASE_DEPLOY_KEY (it never touches disk outside a temporary folder, deleted at the end),
-# adds "deploy keys" to the bypass list of every branch ruleset, and creates the `release` label.
-# Running it again replaces the key (a rotation). Undo: delete the deploy key and the secret, and remove
-# "Deploy keys" from the ruleset's bypass list (Settings > Rules).
-# Note: any deploy key with write access can then bypass the rules; this repository has no others.
 set -euo pipefail
+
+usage() {
+  cat <<USAGE
+usage: $0
+
+One-time setup, by a repository admin, so CI can write versions and releases to main (DECISIONS.md D-039):
+  - a deploy key with write access, "SysStat release bot (CI)", replacing any earlier one
+  - its private half as the Actions secret RELEASE_DEPLOY_KEY (kept only in a temporary folder here)
+  - deploy keys added to the bypass list of every branch ruleset
+  - the 'release' label
+Undo: delete the deploy key and the secret, and remove "Deploy keys" from the ruleset's bypass list.
+USAGE
+}
+
+case "${1:-}" in
+  "") ;;
+  -h|--help) usage; exit 0 ;;
+  *) usage >&2; exit 1 ;;
+esac
 cd "$(dirname "$0")/.."
 
 TITLE="SysStat release bot (CI)"

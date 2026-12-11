@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# SysStat launcher: runs the Python app from this project's virtual environment.
 set -euo pipefail
 
-# Resolve the real project directory even when called through a symlink (e.g. ~/.local/bin/sysstat).
-src="${BASH_SOURCE[0]}"
-while [ -L "$src" ]; do
-  dir="$(cd -P "$(dirname "$src")" && pwd)"
-  src="$(readlink "$src")"
-  [[ "$src" != /* ]] && src="$dir/$src"
-done
-PROJECT_DIR="$(cd -P "$(dirname "$src")" && pwd)"
+resolve_symlinks() {
+  local path="$1" dir
+  while [ -L "$path" ]; do
+    dir="$(cd -P "$(dirname "$path")" && pwd)"
+    path="$(readlink "$path")"
+    [[ "$path" != /* ]] && path="$dir/$path"
+  done
+  echo "$path"
+}
+
+PROJECT_DIR="$(cd -P "$(dirname "$(resolve_symlinks "${BASH_SOURCE[0]}")")" && pwd)"
 PY="$PROJECT_DIR/.venv/bin/python"
 
 if [ ! -x "$PY" ]; then

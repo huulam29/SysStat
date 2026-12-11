@@ -31,7 +31,7 @@ def test_first_release():
     assert "[0.1.0]: https://github.com/o/r/releases/tag/v0.1.0" in new
     assert "commits/main" not in new
     _, body, _, _ = changelog.split(new)
-    assert not changelog.has_entries(body)  # new Unreleased starts empty
+    assert not changelog.has_entries(body)
 
 
 def test_second_release_links_compare_and_keeps_history():
@@ -77,7 +77,6 @@ def test_repository_changelog_lists_versions_newest_first():
     as_tuples = [tuple(map(int, v)) for v in versions]
     assert as_tuples == sorted(as_tuples, reverse=True)
     assert text.index("## [Unreleased]") < text.index("## [{}.{}.{}]".format(*versions[0]))
-    # The newest version is the one the package declares.
     pyproject = (ROOT / "pyproject.toml").read_text()
     declared = re.search(r'^version = "([^"]+)"', pyproject, re.M).group(1)
     assert declared == ".".join(versions[0])
@@ -96,4 +95,4 @@ def test_formula_installs_a_released_version():
     released = tuple(map(int, m.group(2, 3, 4)))
     assert released <= tuple(map(int, version.split(".")))
     assert changelog.section((ROOT / "CHANGELOG.md").read_text(), ".".join(map(str, released)))
-    assert "sha256" not in formula  # a tag needs no checksum, so nothing to fill in after a release
+    assert "sha256" not in formula, "a git tag needs no checksum"

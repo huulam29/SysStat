@@ -29,50 +29,49 @@ build-backend = "hatchling.build"
 packages = ["src/sysstat"]
 
 [tool.ruff]
-# CI runs `uv run ruff check` on every pull request (see AGENTS.md). Formatting is not enforced.
 target-version = "py311"
 line-length = 120
 src = ["src", "tests", "scripts"]
 
-[tool.ruff.lint]
+[tool.ruff.lint]  # D-002
 select = [
-    "F",      # pyflakes: unused names, undefined names, shadowing
-    "E", "W", # pycodestyle errors and warnings
-    "I",      # import order
-    "B",      # bugbear: likely bugs (mutable defaults, loop closures, ...)
-    "UP",     # pyupgrade: syntax for the minimum Python (3.11)
-    "C4",     # comprehensions
-    "SIM",    # simplifications
-    "RUF",    # ruff's own checks (mutable class defaults, unused unpacking, ...)
-    "PIE",    # unnecessary code
-    "PERF",   # performance anti-patterns (this runs every 2 s on the user's Mac)
-    "RET",    # return statements
-    "N",      # naming
-    "PT",     # pytest style
-    "ASYNC",  # asyncio pitfalls (Textual is async)
-    "S",      # bandit: security (subprocess, SQL, temp files)
-    "PLE",    # pylint errors
-    "PLW",    # pylint warnings
+    "F",
+    "E", "W",
+    "I",
+    "B",
+    "UP",
+    "C4",
+    "SIM",
+    "RUF",
+    "PIE",
+    "PERF",
+    "RET",
+    "N",
+    "PT",
+    "ASYNC",
+    "S",
+    "PLE",
+    "PLW",
 ]
 ignore = [
-    "PT018",  # composite assertions: `assert a and b` reads fine in these tests
-    "S603",   # subprocess without shell: every call passes a fixed argument list, never a shell string
-    "S607",   # partial executable path: osascript, launchctl, sysctl are system tools found on PATH
-    "RUF001", # ambiguous unicode: the UI uses ×, – and similar on purpose
-    "PERF401",# append in a loop: clearer than extend() for the multi-line records built here, lists are tiny
+    "PT018",
+    "S603",
+    "S607",
+    "RUF001",
+    "PERF401",
 ]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = [
-    "S101",   # assert is how pytest tests
-    "S108",   # fixed /tmp paths in fake data
-    "S110",   # try/except/pass in cleanup
+    "S101",
+    "S108",
+    "S110",
 ]
 "scripts/**" = [
     "S101",
 ]
 "src/sysstat/tui/**" = [
-    "RUF012", # BINDINGS, CSS and friends: Textual's class attributes, read by the framework, never mutated
+    "RUF012",
 ]
 
 [tool.pytest.ini_options]

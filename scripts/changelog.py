@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
-"""Keep CHANGELOG.md in step with releases. Used by scripts/bump-version.sh and by CI's release job.
-
-  changelog.py check                       exit 1 if Unreleased has no entries
-  changelog.py notes X.Y.Z                 print X.Y.Z's section (exit 1 if there is none), for a
-                                           version whose section was written in its pull request
-  changelog.py release X.Y.Z YYYY-MM-DD    move Unreleased into a dated X.Y.Z section,
-                                           add a new empty Unreleased, update the links,
-                                           and print the version's notes (for the tag)
-"""
+"""Keep CHANGELOG.md in step with versions: check, notes, release."""
 from __future__ import annotations
 
 import re
@@ -16,6 +8,12 @@ from pathlib import Path
 
 UNRELEASED = "## [Unreleased]"
 LINK_RE = re.compile(r"^\[[^\]]+\]: \S+$")
+USAGE = """\
+usage:
+  changelog.py check                       exit 1 if Unreleased has no entries
+  changelog.py notes X.Y.Z                 print X.Y.Z's section (exit 1 if there is none)
+  changelog.py release X.Y.Z DATE URL      move Unreleased into a dated X.Y.Z section, add an empty
+                                           Unreleased, update the links, print the notes"""
 
 
 def split(text: str) -> tuple[str, str, str, list[str]]:
@@ -81,7 +79,7 @@ def main(argv: list[str]) -> int:
         path.write_text(new)
         print(notes)
         return 0
-    print(__doc__, file=sys.stderr)
+    print(USAGE, file=sys.stderr)
     return 2
 
 

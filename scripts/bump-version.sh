@@ -1,22 +1,27 @@
 #!/usr/bin/env bash
-# Choose this pull request's version yourself, instead of the automatic patch bump after the merge.
-#   scripts/bump-version.sh minor      (or major, patch, or an exact X.Y.Z)
-# Moves CHANGELOG.md's Unreleased entries into a dated section for the new version and sets it in
-# pyproject.toml and uv.lock. Nothing is committed or pushed: review, commit, push.
-#
-# You only need this for a minor or major version. Without it, CI bumps the patch number after the
-# merge (0.2.0 -> 0.2.1) and moves the Unreleased entries itself. Releasing (tag, GitHub release,
-# Homebrew) is separate: add the `release` label to the pull request, or run the CI workflow on main
-# with "release" ticked. See README.md, "Versions and releases".
 set -euo pipefail
+
+usage() {
+  cat <<USAGE
+usage: $0 minor|major|patch|X.Y.Z
+
+Choose this pull request's version yourself instead of the patch bump CI makes after the merge.
+Moves CHANGELOG.md's Unreleased entries into a dated section for the new version and sets it in
+pyproject.toml and uv.lock. Nothing is committed or pushed: review, commit, push.
+
+Only needed for a minor or major version. Releasing is separate: label the pull request
+'release', or run the CI workflow on main with "release" ticked (README.md, "Versions and releases").
+USAGE
+}
 
 ARG="${1:-}"
 cd "$(dirname "$0")/.."
 case "$ARG" in
+  -h|--help) usage; exit 0 ;;
   patch|minor|major) VERSION="$(python3 scripts/version.py next "$ARG")" ;;
   *)
     if [[ ! "$ARG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-      echo "usage: $0 patch|minor|major|X.Y.Z" >&2
+      usage >&2
       exit 1
     fi
     VERSION="$ARG"

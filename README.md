@@ -149,12 +149,13 @@ warning in `~/Library/Logs/sysstat/sysstat.log`.
 ## Development
 
 ```bash
-uv run pytest                        # tests
-uv run ruff check src tests scripts  # lint (--fix applies the safe fixes)
+uv run pytest      # tests
+scripts/lint.sh    # ruff and the comment check (--fix applies ruff's safe fixes)
 ```
 
-CI runs both on every pull request and fails it on a test failure or any lint finding. The lint rules
-are in `pyproject.toml` under `[tool.ruff]`.
+CI runs both on every pull request and fails it on a test failure or any lint finding. The ruff rules are
+in `pyproject.toml` under `[tool.ruff]`. The code has no explanatory comments: the reasons behind it are
+numbered in [DECISIONS.md](DECISIONS.md), and a line that needs one cites it, like `# D-014`.
 
 AI agents (and people) working on SysStat: see [AGENTS.md](AGENTS.md) for the rules of the road.
 

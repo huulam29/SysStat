@@ -39,12 +39,10 @@ class SettingsView(VerticalScroll):
             return 0.0
 
     def on_shown(self) -> None:
-        # The file may have been edited by hand (menu bar > Edit config file) since the fields were
-        # filled: show what is on disk, so Save doesn't write stale values over those edits.
         m = self._file_mtime()
         if m != self._mtime:
             self._mtime = m
-            self._reset_fields(config_mod.load())
+            self._reset_fields(config_mod.load())  # D-028
 
     def compose(self) -> ComposeResult:
         cfg = config_mod.load()
@@ -92,7 +90,7 @@ class SettingsView(VerticalScroll):
     def _num(self, wid: str, label: str):
         raw = self.query_one(f"#{wid}", Input).value.strip()
         try:
-            return float(raw)  # range and whole-number checks: config_mod.errors() below
+            return float(raw)
         except ValueError:
             raise ValueError(f"{label}: '{raw}' is not a number") from None
 
@@ -128,7 +126,6 @@ class SettingsView(VerticalScroll):
         except ValueError as exc:
             msg.update(f"[red]Not saved. {exc}[/]")
             return
-        # Store whole numbers as integers in the file.
         for name in RULE_NAMES:
             r = getattr(cfg.alerts, name)
             r.duration, r.cooldown = int(r.duration), int(r.cooldown)

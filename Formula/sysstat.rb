@@ -1,7 +1,6 @@
 class Sysstat < Formula
   desc "System monitor for macOS: menu bar, threshold alerts, 7-day per-app history"
   homepage "https://github.com/huulam29/SysStat"
-  # The last released version. CI's release job creates the tag and updates this line; don't edit it.
   url "https://github.com/huulam29/SysStat.git", tag: "v0.2.0"
 
   depends_on "uv" => :build
@@ -11,7 +10,6 @@ class Sysstat < Formula
   def install
     libexec.install Dir["*"]
     cd libexec do
-      # Build the virtualenv from the pinned lock file with Homebrew's Python (no Python downloads).
       with_env(
         UV_PYTHON:              formula_opt_bin("python@3.14")/"python3.14",
         UV_PYTHON_DOWNLOADS:    "never",
@@ -21,7 +19,6 @@ class Sysstat < Formula
         system "uv", "sync", "--frozen", "--no-dev", "--no-editable"
       end
     end
-    # SYSSTAT_LAUNCHER: the stable opt path, so the login item survives `brew upgrade`.
     (bin/"sysstat").write_env_script libexec/"sysstat", SYSSTAT_LAUNCHER: opt_bin/"sysstat"
   end
 

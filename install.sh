@@ -1,8 +1,17 @@
 #!/usr/bin/env bash
-# Set up SysStat: create the virtual environment, put `sysstat` on PATH, start the menu bar agent.
-#   ./install.sh            full install
-#   ./install.sh --no-agent skip the launchd agent (dashboard only / run `sysstat daemon` yourself)
 set -euo pipefail
+
+usage() {
+  echo "usage: $0 [--no-agent]"
+  echo "Create the virtual environment, link sysstat into ~/.local/bin and start the menu bar agent."
+  echo "--no-agent skips the launchd agent (dashboard only, or run 'sysstat daemon' yourself)."
+}
+
+case "${1:-}" in
+  ""|--no-agent) ;;
+  -h|--help) usage; exit 0 ;;
+  *) usage >&2; exit 1 ;;
+esac
 
 PROJECT_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BIN_DIR="$HOME/.local/bin"

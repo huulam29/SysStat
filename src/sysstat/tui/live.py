@@ -14,10 +14,10 @@ from .. import mempressure
 from ..collector import Collector, Snapshot
 from .common import bar, fmt_bytes, set_column_label
 
-INTERVAL = 2.0
-HISTORY = 150  # 5 minutes at 2s
+INTERVAL_SECONDS = 2.0
+HISTORY = int(5 * 60 / INTERVAL_SECONDS)
 ROWS = 60
-SORT_MARK = " ▼"  # on the column the table is sorted by (highest first)
+SORT_MARK = " ▼"
 SORT_COLUMNS = {"cpu": "CPU %", "mem": "Memory"}
 ROOT = "root"
 
@@ -43,9 +43,9 @@ class LiveView(Vertical):
         self.cpu_hist: deque[float] = deque(maxlen=HISTORY)
         self.mem_hist: deque[float] = deque(maxlen=HISTORY)
         self.sort_by = "cpu"
-        self.show_root = True  # list processes that run as root
+        self.show_root = True
         self._shown: list[tuple[str, ...]] = []
-        self._texts: dict[str, str] = {}  # cell text currently in each table row
+        self._texts: dict[str, str] = {}
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="live-top"):
@@ -61,16 +61,15 @@ class LiveView(Vertical):
         table = self.query_one("#live-apps", DataTable)
         table.add_column("App", key="app", width=40)
         table.add_column("Owner", key="owner", width=16)
-        # Added with the sort mark so each column is wide enough for it; _show_sort sets the labels.
         table.add_column(SORT_COLUMNS["cpu"] + SORT_MARK, key="cpu")
         table.add_column(SORT_COLUMNS["mem"] + SORT_MARK, key="mem")
         table.add_column("Processes", key="procs")
         self._show_sort()
-        self.set_timer(1.0, self.refresh_data)  # first value needs a baseline
-        self.set_interval(INTERVAL, self._tick)
+        self.set_timer(1.0, self.refresh_data)
+        self.set_interval(INTERVAL_SECONDS, self._tick)
 
     def _tick(self) -> None:
-        if self.is_on_screen:  # sampling ~500 processes is the dashboard's main cost
+        if self.is_on_screen:
             self.refresh_data()
 
     def on_shown(self) -> None:
@@ -127,16 +126,13 @@ class LiveView(Vertical):
             self.app.open_app_history(self._shown[event.cursor_row][0])
 
     def _set(self, wid: str, text: str) -> None:
-        if self._texts.get(wid) != text:  # each update costs a re-render; skip when nothing changed
+        if self._texts.get(wid) != text:
             self._texts[wid] = text
             self.query_one(wid, Static).update(text)
 
     def _render_apps(self, s: Snapshot) -> None:
-        """Rows are fixed slots (1st, 2nd, ... busiest app) updated in place, and only cells whose text
-        changed are touched. Clearing and refilling the table made Textual redo its layout each time,
-        which was most of the dashboard's CPU use."""
+        """Update the app table's fixed slots in place, touching only changed cells (D-030)."""
         table = self.query_one("#live-apps", DataTable)
-        # The user's selected app, so the cursor can follow it when the ranking changes.
         follow = (self._shown[table.cursor_row][:2]
                   if table.has_focus and 0 <= table.cursor_row < len(self._shown) else None)
         apps = [a for a in s.by_owner if self.show_root or a.owner != ROOT]

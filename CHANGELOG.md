@@ -15,6 +15,11 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
 
 - Live tab: an Owner column shows the user each app's processes run as (an app with processes
   under two users gets a row for each), and `r` hides or shows the apps that run as root.
+- DECISIONS.md: the reasons behind the code, numbered so the code can point to them. The code no longer
+  carries explanatory comments; the lint check (`scripts/lint.sh`, and CI) fails on new ones, allowing only
+  tool pragmas and short references such as `# D-014`.
+- `--help` for `install.sh`, `uninstall.sh`, `scripts/bump-version.sh` and `scripts/setup-release-bot.sh`;
+  an unknown option now prints the usage instead of being ignored.
 
 ## [0.2.1] - 2026-12-11
 

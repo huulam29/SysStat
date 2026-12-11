@@ -20,30 +20,28 @@ class Rule:
 
     enabled: bool = True
     threshold: float = 0.0
-    duration: int = 30  # seconds the value must stay above the threshold
-    cooldown: int = 600  # seconds before the same rule/scope may alert again
+    duration: int = 30
+    cooldown: int = 600
 
 
 @dataclass
 class Sampling:
-    live_interval: int = 5  # seconds between samples (menu bar + alerts)
-    history_interval: int = 30  # seconds between history rows
+    live_interval: int = 5
+    history_interval: int = 30
     retention_days: int = 7
-    top_n: int = 5  # apps stored per history tick, per kind (cpu / mem)
-    # Per-app history: every app at or above either limit is recorded each history tick.
-    app_min_cpu: float = 0.5  # % of one core
+    top_n: int = 5
+    app_min_cpu: float = 0.5
     app_min_mem_mb: int = 50
-    # Read other users' processes (WindowServer, Spotlight, Time Machine...) through the setuid /bin/ps.
     system_processes: bool = True
 
 
 @dataclass
 class Alerts:
     notifications: bool = True
-    keep_on_screen: bool = True  # menu bar app: show alerts as cards that stay until dismissed
+    keep_on_screen: bool = True
     cpu: Rule = field(default_factory=lambda: Rule(threshold=85, duration=30))
     memory: Rule = field(default_factory=lambda: Rule(threshold=90, duration=30))
-    memory_pressure_critical: bool = True  # also alert when macOS reports critical pressure
+    memory_pressure_critical: bool = True
     disk_free: Rule = field(default_factory=lambda: Rule(threshold=10, duration=0, cooldown=3600))
     app_cpu: Rule = field(default_factory=lambda: Rule(threshold=80, duration=120))
     app_memory_gb: Rule = field(default_factory=lambda: Rule(threshold=4, duration=30))
@@ -61,9 +59,6 @@ class Config:
 RULE_NAMES = ("cpu", "memory", "disk_free", "app_cpu", "app_memory_gb")
 
 
-# Accepted range and type of every number, by path. A value outside its range (or NaN, or a
-# fraction where a whole number is needed) is ignored and the default kept, with a log line: the
-# daemon reloads this file as soon as it is saved, so a typo must not stop or overload it.
 LIMITS: dict[str, tuple[float, float, type]] = {
     "sampling.live_interval": (1, 3600, int),
     "sampling.history_interval": (5, 86400, int),
@@ -108,8 +103,7 @@ def check(path: str, val) -> tuple[object, str | None]:
 
 
 def _merge(dc_obj, data: dict, prefix: str = ""):
-    """Overlay `data` onto dataclass instance `dc_obj`, ignoring unknown keys, bad types and
-    out-of-range numbers (each logged)."""
+    """Overlay `data` onto `dc_obj`, ignoring unknown keys, bad types and out-of-range numbers."""
     for f in fields(dc_obj):
         if f.name not in data:
             continue

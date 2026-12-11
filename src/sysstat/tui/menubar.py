@@ -45,9 +45,9 @@ class MenuBarView(VerticalScroll):
     def __init__(self, store: Store) -> None:
         super().__init__()
         self.store = store
-        self._syncing = False  # ignore Switch.Changed while we set its value ourselves
+        self._syncing = False
         self._busy = False
-        self._me = ProcUsage()  # this dashboard (first reading after start-up, see on_mount)
+        self._me = ProcUsage()
         self._daemon: ProcUsage | None = None
         self._week: str = ""
         self._week_at = 0.0
@@ -68,13 +68,12 @@ class MenuBarView(VerticalScroll):
     def on_mount(self) -> None:
         self.query_one("#mb-status", Static).border_title = "Status"
         self.query_one("#mb-usage", Static).border_title = "Resources used by SysStat itself"
-        # Start measuring this dashboard once start-up (imports, first screen) is over.
         self.set_timer(3, lambda: setattr(self, "_me", ProcUsage()))
         self.refresh_status()
         self.set_interval(3, self._tick)
 
     def _tick(self) -> None:
-        if self.is_on_screen:  # launchctl/psutil calls only while the tab is visible
+        if self.is_on_screen:
             self.refresh_status()
 
     def on_shown(self) -> None:
@@ -117,7 +116,7 @@ class MenuBarView(VerticalScroll):
             if self._daemon is None or self._daemon.proc.pid != st.pid:
                 try:
                     self._daemon = ProcUsage(st.pid)
-                except Exception:  # no such process / no access
+                except Exception:
                     self._daemon = None
             elif not self._daemon.update():
                 self._daemon = None
@@ -133,7 +132,7 @@ class MenuBarView(VerticalScroll):
             daemon = "Menu bar app:  not running (uses nothing)"
         mine = self._me.cpu_percent
         mine_s = "measuring…" if mine is None else f"{mine:.1f}%"
-        if time.time() - self._week_at > 60:  # a 7-day summary changes slowly
+        if time.time() - self._week_at > 60:
             self._week_at = time.time()
             ws = self.store.self_summary(time.time() - 7 * 86400)
             self._week = (
@@ -172,10 +171,10 @@ class MenuBarView(VerticalScroll):
         self.app.call_from_thread(self._set_controls, False, pending)
         try:
             ok, msg = action()
-        except Exception as exc:  # show it rather than crash the dashboard
+        except Exception as exc:
             ok, msg = False, f"Failed: {exc}"
         self._busy = False
-        self._me = ProcUsage()  # this dashboard (first reading after start-up, see on_mount)
+        self._me = ProcUsage()
         self._daemon: ProcUsage | None = None
         self.app.call_from_thread(self._done, ok, msg)
 

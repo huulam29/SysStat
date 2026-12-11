@@ -23,7 +23,7 @@ def test_spikes_and_alerts(tmp_path):
     st = Store(tmp_path / "h.db")
     sid = st.open_spike("cpu", "system", 100.0, 90.0, [{"app": "A", "cpu": 50, "rss": 1, "kind": "cpu"}])
     st.update_spike(sid, 95.0, [{"app": "B", "cpu": 70, "rss": 1, "kind": "cpu"}])
-    st.update_spike(sid, 93.0, [{"app": "C", "cpu": 70, "rss": 1, "kind": "cpu"}])  # not a new peak
+    st.update_spike(sid, 93.0, [{"app": "C", "cpu": 70, "rss": 1, "kind": "cpu"}])
     sp = st.spikes(0)[0]
     assert sp.peak == 95.0 and sp.top_apps[0]["app"] == "B" and sp.end_ts is None
     st.close_spike(sid, 200.0)
@@ -39,9 +39,9 @@ def test_reopen_closes_dangling_spike_and_readonly(tmp_path):
     st.add_snapshot(snap(130.0), top_n=5)
     st.add_snapshot(snap(160.0), top_n=5)
     st.close()
-    Store(p).close()  # another writer (e.g. `sysstat cleanup`) leaves the daemon's spikes alone
+    Store(p, owner=False).close()
     assert Store(p, readonly=True).spikes(0)[0].end_ts is None
-    Store(p, owner=True).close()  # the daemon restarting: ends it at the last record
+    Store(p, owner=True).close()
     assert Store(p, readonly=True).spikes(0)[0].end_ts == 160.0
 
 
@@ -51,7 +51,7 @@ def test_damaged_database_is_moved_aside(tmp_path):
     p = tmp_path / "h.db"
     p.write_bytes(b"not a database" * 1000)
     with pytest.raises(sqlite3.DatabaseError):
-        Store(p)  # only the daemon recovers
+        Store(p)
     st = Store(p, owner=True, recover=True)
     st.add_snapshot(snap(1.0), top_n=5)
     assert len(st.samples(0)) == 1
@@ -97,13 +97,13 @@ def test_app_usage_records_active_apps_and_series(tmp_path):
     for t in (100.0, 130.0, 160.0):
         st.add_snapshot(snap(t, apps=apps if t != 130.0 else apps[1:]), top_n=1)
     names = {r[0] for r in st.db.execute("SELECT DISTINCT app FROM app_usage")}
-    assert names == {"Safari", "Xcode", "bigidle"}  # idled is below both limits
+    assert names == {"Safari", "Xcode", "bigidle"}, "an app below both limits is not recorded"
     assert st.app_series("Safari", 0) == [(100.0, 5.0, GB), (130.0, 0.0, 0), (160.0, 5.0, GB)]
     sid = st.open_spike("cpu", "system", 140.0, 90, [{"app": "Xcode", "cpu": 3, "rss": 1, "kind": "cpu"}])
     st.open_spike("app_cpu", "Safari", 150.0, 99, [])
     assert [s.id for s in st.app_spikes("Xcode", 0)] == [sid]
     assert [s.scope for s in st.app_spikes("Safari", 0)] == ["Safari"]
-    assert st.app_spikes("Xcod", 0) == []  # exact name match only
+    assert st.app_spikes("Xcod", 0) == [], "exact app names only"
 
 
 def test_cleanup_prunes_compacts_and_records_time(tmp_path):

@@ -25,9 +25,7 @@ def no_real_notifications(monkeypatch):
 
 @pytest.fixture
 def sleeper(monkeypatch):
-    """Start /bin/sleep children that plan() groups under a unique app name (copies of system binaries
-    are killed by code signing, and psutil names a symlinked one "sleep"), so a plan can only ever
-    match this test's own processes."""
+    """Start /bin/sleep children grouped under a unique app name (D-040)."""
     name = f"sysstat-test-{uuid.uuid4().hex[:8]}"
     procs: list[subprocess.Popen] = []
     from sysstat import proccontrol
@@ -38,17 +36,16 @@ def sleeper(monkeypatch):
         if any(c.pid == p.pid for c in procs):
             return name
         grp = real_group(p, pname, exe)
-        return f"real:{grp}" if grp == name else grp  # never let a real process match
+        return f"real:{grp}" if grp == name else grp
 
     monkeypatch.setattr(proccontrol, "group_of", group_of)
 
     def start(ignore_term: bool = False) -> subprocess.Popen:
-        # `trap '' TERM` before exec: the ignored signal stays ignored in sleep.
         cmd = ["/bin/sh", "-c", "trap '' TERM; exec /bin/sleep 60"] if ignore_term else ["/bin/sleep", "60"]
         p = subprocess.Popen(cmd)
         procs.append(p)
         deadline = time.monotonic() + 5
-        while time.monotonic() < deadline:  # until exec has replaced the shell
+        while time.monotonic() < deadline:
             try:
                 if psutil.Process(p.pid).name() == "sleep":
                     break
