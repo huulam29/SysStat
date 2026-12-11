@@ -17,7 +17,7 @@ jobs:
   test:
     name: Tests (macOS)
     # SysStat is macOS-only (psutil macOS internals, sysctl, AppKit), so tests run on macOS.
-    runs-on: macos-latest
+    runs-on: macos-15  # pinned: macos-latest moves to new images, and its queue can stall during rollouts
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -63,7 +63,7 @@ jobs:
   formula:
     name: Homebrew formula
     # Installs the formula for real, built from this checkout (packed as the release archive would be).
-    runs-on: macos-latest
+    runs-on: macos-15  # pinned: macos-latest moves to new images, and its queue can stall during rollouts
     timeout-minutes: 30
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
