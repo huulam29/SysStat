@@ -177,7 +177,8 @@ there is only one; unloading ignores "not loaded".
 an unsigned script can't ask for the persistent "Alerts" style. So the menu bar app draws its own cards:
 non-activating panels (they don't take focus) at the top right of the screen with the menu bar, newest on
 top, above normal windows and below menus and system UI, in the popover material so they follow light and
-dark mode, always drawn active. The text is selectable so it can be copied. A repeat of the same rule and
+dark mode, always drawn active. The text is selectable so it can be copied. Dismiss and an × at the top right (like the close button
+macOS banners have) both close the card; Open dashboard closes it and opens the dashboard. A repeat of the same rule and
 scope updates its card. Beyond `MAX_CARDS` (4) the oldest card closes; it stays in the menu's Recent alerts.
 Cards run on the main thread; the monitor thread hands alerts over with `callAfter`. With cards on, the
 banner is not sent.

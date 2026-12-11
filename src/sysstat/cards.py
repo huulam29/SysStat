@@ -11,6 +11,7 @@ WIDTH = 360.0
 SCREEN_MARGIN = 12.0
 CARD_GAP = 8.0
 CARD_PADDING = 14.0
+CLOSE_SIZE = 16.0
 MAX_CARDS = 4
 
 
@@ -113,6 +114,23 @@ class Cards:
         for c, (x, y, w, h) in zip(self._cards, frames, strict=True):
             c["panel"].setFrame_display_(((x, y), (w, h)), True)
 
+    def _close_button(self, x: float, y: float):
+        """The close button at the card's top right; closes the card like Dismiss."""
+        from AppKit import NSButton, NSColor, NSImage
+
+        img = NSImage.imageWithSystemSymbolName_accessibilityDescription_("xmark.circle.fill", "Close")
+        if img is None:
+            b = NSButton.buttonWithTitle_target_action_("×", self._target, "dismiss:")
+        else:
+            b = NSButton.buttonWithImage_target_action_(img, self._target, "dismiss:")
+        b.setBordered_(False)
+        b.setContentTintColor_(NSColor.secondaryLabelColor())
+        b.setIdentifier_("close")
+        b.setToolTip_("Close")
+        b.setAccessibilityLabel_("Close")
+        b.setFrame_(((x, y), (CLOSE_SIZE, CLOSE_SIZE)))
+        return b
+
     def _build(self, title: str, message: str, ts: float):
         from AppKit import (
             NSBackingStoreBuffered,
@@ -183,12 +201,15 @@ class Cards:
             iv.setContentTintColor_(NSColor.systemOrangeColor())
             bg.addSubview_(iv)
         when_w = 64.0
-        title_f.setFrame_(((text_x, y_top - title_h), (text_w - when_w, title_h)))
-        when_f.setFrame_(((WIDTH - CARD_PADDING - when_w, y_top - title_h), (when_w, title_h)))
+        close_x = WIDTH - CARD_PADDING - CLOSE_SIZE
+        when_right = close_x - 6
+        title_f.setFrame_(((text_x, y_top - title_h), (when_right - when_w - text_x, title_h)))
+        when_f.setFrame_(((when_right - when_w, y_top - title_h), (when_w, title_h)))
         when_f.setAlignment_(2)
         msg_f.setFrame_(((text_x, y_top - title_h - 6 - msg_h), (text_w, msg_h)))
         for v in (title_f, when_f, msg_f):
             bg.addSubview_(v)
+        bg.addSubview_(self._close_button(close_x, y_top - (title_h + CLOSE_SIZE) / 2))
 
         def button(text: str, action: str, x_right: float, default: bool = False):
             b = NSButton.buttonWithTitle_target_action_(text, self._target, action)

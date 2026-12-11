@@ -96,7 +96,7 @@ open dashboard and edit config.
   than the retention period, compacts the file and truncates the write-ahead log.
 - An alert fires when a value stays past its threshold for *N* seconds, then waits a cooldown
   before repeating. It appears as a card at the top right of the screen that **stays until you
-  dismiss it** (or click "Open dashboard"); a repeat of the same alert updates its card, and at most
+  dismiss it** with Dismiss or the × in its corner (or click "Open dashboard"); a repeat of the same alert updates its card, and at most
   4 are shown (all are kept in the menu's Recent alerts and the Alerts tab). To get macOS banners
   instead, turn off "Keep alerts on screen until dismissed" in Settings. Cards don't follow Focus /
   Do Not Disturb. Each sustained breach is also stored as a *spike* with the apps on top at its peak
