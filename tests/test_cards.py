@@ -65,6 +65,20 @@ def test_buttons_dismiss_and_open_dashboard(stack):
     assert stack.count() == 0 and stack.opened == [1] and not panel.isVisible()
 
 
+def test_close_button_closes_only_its_card(stack):
+    stack.show(("cpu", "system"), "High CPU", "CPU 92%", 0)
+    stack.show(("memory", "system"), "High memory", "Memory 95%", 0)
+    panel = stack._cards[0]["panel"]
+    close = next(v for v in panel.contentView().subviews() if v.identifier() == "close")
+    frame = close.frame()
+    assert frame.origin.x + frame.size.width <= cards.WIDTH - cards.CARD_PADDING + 0.5, "inside the card"
+    assert frame.origin.y + frame.size.height > panel.frame().size.height - 2 * cards.CARD_PADDING, "at the top"
+    assert close.toolTip() == "Close"
+    close.performClick_(None)
+    assert stack.count() == 1 and stack._cards[0]["key"] == ("cpu", "system")
+    assert not panel.isVisible() and stack.opened == []
+
+
 def test_monitor_uses_its_alert_sink():
     from sysstat.daemon import Monitor
 

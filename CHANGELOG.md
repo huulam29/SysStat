@@ -11,6 +11,10 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
 
 ## [Unreleased]
 
+### Added
+
+- Alert cards have an × close button at the top right, as macOS banners do, besides Dismiss.
+
 ## [0.2.3] - 2026-12-11
 
 ### Changed
