@@ -121,15 +121,21 @@ warning in `~/Library/Logs/sysstat/sysstat.log`.
 uv run pytest
 ```
 
+### Changelog
+
+Record each change in [CHANGELOG.md](CHANGELOG.md) under **Unreleased** (Added, Changed, Fixed, ...)
+in the same pull request as the change.
+
 ### Releasing a version (Homebrew)
 
-On a clean, up-to-date `main`:
+On a clean, up-to-date `main`, with this release's changes listed under Unreleased:
 
 ```bash
 scripts/release.sh 0.2.0
 ```
 
-It sets the version, runs the tests, tags `v0.2.0`, pushes, downloads GitHub's archive for the tag,
+It moves the Unreleased entries into a dated `0.2.0` section of the changelog, sets the version,
+runs the tests, tags `v0.2.0` with those entries as its notes, pushes, downloads GitHub's archive for the tag,
 writes its URL and sha256 into `Formula/sysstat.rb`, and pushes that. If the archive download fails
 (for example while the repository is private), the tag stays pushed; rerun the last part with
 `scripts/release.sh --formula-only 0.2.0`.

@@ -2,7 +2,8 @@
 # Cut a release that `brew install sysstat` / `brew upgrade sysstat` will pick up.
 #   scripts/release.sh 0.2.0
 #   scripts/release.sh --formula-only 0.2.0   (tag already pushed: only update the formula)
-# Steps: set the version in pyproject.toml + uv.lock, commit, tag vX.Y.Z, push main and the tag,
+# Steps: move CHANGELOG.md's Unreleased entries into a dated X.Y.Z section, set the version in
+# pyproject.toml + uv.lock, commit, tag vX.Y.Z (with the changelog notes), push main and the tag,
 # download GitHub's archive for the tag, write its URL and sha256 into Formula/sysstat.rb, commit, push.
 # Run on an up-to-date, clean main branch. The repository must be public for the archive download
 # (and for other people's `brew install`).
@@ -36,12 +37,19 @@ REPO_URL="${REPO_URL%.git}"
 REPO_URL="${REPO_URL/git@github.com:/https://github.com/}"
 
 if [ "$FORMULA_ONLY" = 0 ]; then
+  if ! uv run -q --no-project python scripts/changelog.py check; then
+    echo "CHANGELOG.md: add this release's changes under '## [Unreleased]' first." >&2
+    exit 1
+  fi
   echo "==> Version $VERSION"
+  NOTES="$(mktemp)"
+  trap 'rm -f "$NOTES"' EXIT
+  uv run -q --no-project python scripts/changelog.py release "$VERSION" "$(date +%F)" "$REPO_URL" > "$NOTES"
   sed -i '' -E "s/^version = \"[^\"]+\"/version = \"$VERSION\"/" pyproject.toml
   uv lock -q
   uv run -q pytest -q
   git diff --quiet || git commit -q -am "Release $TAG"  # nothing to commit if already at this version
-  git tag -a "$TAG" -m "SysStat $VERSION"
+  { echo "SysStat $VERSION"; echo; cat "$NOTES"; } | git tag -a "$TAG" -F -
   git push -q origin main "$TAG"
 fi
 

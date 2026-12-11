@@ -56,7 +56,9 @@ dev: `pytest`, `pytest-asyncio`. No database server, Docker, Node, root or Homeb
 
 ```
 Formula/sysstat.rb      Homebrew formula (this repo is its tap)
+CHANGELOG.md            changes per version (Keep a Changelog); Unreleased until a release
 scripts/release.sh      tag a version and update the formula's URL + sha256
+scripts/changelog.py    moves Unreleased into the version's section during a release
 sysstat                 bash launcher (follows symlinks, runs .venv/bin/python -m sysstat)
 install.sh              uv sync, link ~/.local/bin/sysstat, create config, install LaunchAgent (--no-agent to skip)
 uninstall.sh            remove agent and link; --purge also deletes config, history, logs
@@ -114,6 +116,11 @@ so the login item keeps working after `brew upgrade` changes the versioned Cella
 checkout has no `SYSSTAT_LAUNCHER` and uses the project's own launcher.
 
 `sysstat --version` reads the installed package version; the formula's test checks it.
+
+**Changelog.** `CHANGELOG.md` follows Keep a Changelog. Changes are added under Unreleased as they
+are made; `scripts/release.sh` refuses to release with an empty Unreleased, then moves those entries
+into a dated version section, uses them as the annotated tag's message, and updates the
+compare links.
 
 ## 4. The background process
 
