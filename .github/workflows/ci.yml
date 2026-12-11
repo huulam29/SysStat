@@ -107,10 +107,11 @@ jobs:
     # version is given), weekly, and when run by hand.
     needs: changes
     if: needs.changes.outputs.packaging == 'true'
-    # Intel runner: GitHub's Apple Silicon (arm64) runners are short of capacity, and jobs waiting for
-    # one were cancelled after 15 minutes ("not acquired by Runner ... even after multiple attempts").
-    # The formula is architecture-independent (Python + uv), so Intel checks it just as well.
-    runs-on: macos-15-intel
+    # Apple Silicon, not Intel: Homebrew stopped providing bottles for Intel macOS (September 2026), so
+    # there `brew install` compiles python, uv, rust and llvm from source (30+ minutes). On arm64 it
+    # pours bottles: about 1.5 minutes. The arm64 queue can be slow; this job only runs when packaging
+    # changed, on main and weekly, so that wait is rare.
+    runs-on: macos-15
     timeout-minutes: 30
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -316,7 +317,7 @@ jobs:
     # What users run, against the new tag: tap this repository and install from it.
     needs: release
     if: needs.release.outputs.released == 'true'
-    runs-on: macos-15-intel  # see the formula job
+    runs-on: macos-15  # Apple Silicon: see the formula job
     timeout-minutes: 30
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"

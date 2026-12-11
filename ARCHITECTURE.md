@@ -121,7 +121,7 @@ Homebrew decisions (asked and confirmed):
   - `release`: if the version on main has no tag, creates the annotated tag (notes = changelog section,
     `--cleanup=whitespace` so `###` headings survive), the GitHub release, and the bot commit pointing
     the formula at the tag.
-  - `released`: on a fresh Intel macOS runner, `brew tap` + `brew install sysstat` from the repository
+  - `released`: on a fresh Apple Silicon runner, `brew tap` + `brew install sysstat` from the repository
     and checks `sysstat --version`.
 - **The formula installs a git tag** (`url "….git", tag: "vX.Y.Z"`), the last *released* version, not
   the version on main. It needs no sha256: the checksum of GitHub's archive can't be known before the
@@ -155,11 +155,15 @@ its changes under Unreleased; the `version` job (or `scripts/bump-version.sh`) m
 version section and updates the compare links (`scripts/changelog.py`). Unreleased versions keep their
 sections; a release uses its version's section as the tag's message and the GitHub release's notes.
 
-**CI runners.** The test and Homebrew jobs run on Intel (`macos-15-intel`): GitHub's arm64 macOS
-runners were short of capacity, and jobs waiting for one were cancelled after 15 minutes (every red
-Tests run was that, or a newer push replacing it; none was a test failure). Apple Silicon, the platform
-SysStat is built for, is tested by `apple-silicon.yml` every Monday and on demand, outside the checks a
-merge waits for.
+**CI runners.** The tests run on Intel (`macos-15-intel`) on every pull request: GitHub's arm64 macOS
+runners were short of capacity, and jobs waiting for one were cancelled after 15 minutes ("not acquired
+by Runner"); Intel runners start within seconds, and the tests need only uv and Python. Apple Silicon,
+the platform SysStat is built for, is tested by `apple-silicon.yml` every Monday and on demand, outside
+the checks a merge waits for. The Homebrew jobs are the exception and run on Apple Silicon (`macos-15`):
+Homebrew stopped providing bottles for Intel macOS in September 2026, so on Intel `brew install` compiles
+SysStat's dependencies (python, uv, and through them rust and llvm) from source, 30 minutes or more; on
+Apple Silicon it pours bottles in about 1.5 minutes. GitHub drops Intel macOS runners in 2027, when the
+tests move to Apple Silicon too.
 Pull request runs are cancelled by a newer push; runs on main never are, since one may be releasing.
 
 **When the Homebrew job runs.** It installs SysStat the way users get it (Homebrew's Python, `uv sync
@@ -169,8 +173,8 @@ path), the CLI entry points and the version scripts; ordinary code changes are c
 pull requests it runs only when one of those files changed (job `changes`). It always runs on main, before
 a merge gets its version, so nothing is versioned or released untested; weekly (Mondays), because
 Homebrew or a runner image can break the install with no commit here; and when the workflow is run by
-hand. It takes about 1.5 minutes once a runner picks it up; the 15-minute waits seen earlier were the
-Apple Silicon runner queue.
+hand. Running it rarely matters because it runs on Apple Silicon, whose runner queue can be slow (see "CI
+runners").
 
 ## 4. The background process
 

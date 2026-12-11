@@ -39,9 +39,11 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
 
 ### Fixed
 
-- CI's test and Homebrew jobs no longer fail waiting for a runner: they run on Intel macOS, as GitHub's
-  Apple Silicon runners were short of capacity. Apple Silicon is tested weekly and on demand by a
-  separate workflow. Runs on main are no longer cancelled by the next push.
+- CI's tests no longer fail waiting for a runner: they run on Intel macOS, as GitHub's Apple Silicon
+  runners were short of capacity. Apple Silicon is tested weekly and on demand by a separate workflow.
+  The Homebrew install check stays on Apple Silicon, where Homebrew still has prebuilt packages (on
+  Intel it would compile Rust and LLVM). Runs on main are no longer cancelled by the next push.
+- Quit-dialog and Live tab tests no longer fail at random on slower machines.
 
 ## [0.2.0] - 2026-12-11
 

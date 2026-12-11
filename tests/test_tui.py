@@ -313,6 +313,11 @@ async def _until(pilot, cond, timeout: float = 15.0) -> None:
         await pilot.pause(0.05)
 
 
+def _cancel_focused(app) -> bool:
+    """Textual moves focus on the next turn of the event loop, after the dialog has changed stage."""
+    return app.focused is not None and app.focused.id == "cancel"
+
+
 async def _press(pilot, selector: str) -> None:
     """Press a dialog button directly: a click by position can land before a relabelled button is
     laid out again."""
@@ -330,8 +335,8 @@ async def test_quit_dialog_confirms_then_quits_and_records(tmp_path, sleeper):
     async with app.run_test(size=(160, 50)) as pilot:
         # Escape (and Cancel, which has the focus) leave it running.
         app.open_quit_dialog(sleeper.name, "CPU 0.0%")
-        await _until(pilot, lambda: isinstance(app.screen, QuitDialog) and app.screen.stage == "confirm")
-        assert app.focused.id == "cancel"
+        await _until(pilot, lambda: isinstance(app.screen, QuitDialog) and app.screen.stage == "confirm"
+                     and _cancel_focused(app))
         text = str(app.screen.query_one("#quit-text").render())
         assert str(proc.pid) in text and "SIGTERM" in text
         await pilot.press("escape")
@@ -365,8 +370,8 @@ async def test_quit_dialog_offers_force_quit(tmp_path, sleeper, monkeypatch):
         app.open_quit_dialog(sleeper.name)
         await _until(pilot, lambda: isinstance(app.screen, quit_dialog.QuitDialog) and app.screen.stage == "confirm")
         await _press(pilot, "#go")
-        await _until(pilot, lambda: getattr(app.screen, "stage", None) == "force")
-        assert app.focused.id == "cancel" and proc.poll() is None
+        await _until(pilot, lambda: getattr(app.screen, "stage", None) == "force" and _cancel_focused(app))
+        assert proc.poll() is None
         assert "Unsaved work will be lost" in str(app.screen.query_one("#quit-text").render())
         await _press(pilot, "#go")
         await _until(pilot, lambda: not isinstance(app.screen, quit_dialog.QuitDialog))
@@ -402,8 +407,9 @@ async def test_app_history_screen_has_a_kill_button(tmp_path, sleeper):
         button = app.screen.query_one("#ah-kill")
         assert str(button.label) == "Kill-it" and not button.can_focus
         await pilot.click("#ah-kill")
-        await _until(pilot, lambda: isinstance(app.screen, QuitDialog) and app.screen.stage == "confirm")
-        assert app.screen.app_name == sleeper.name and app.focused.id == "cancel"
+        await _until(pilot, lambda: isinstance(app.screen, QuitDialog) and app.screen.stage == "confirm"
+                     and _cancel_focused(app))
+        assert app.screen.app_name == sleeper.name
         await pilot.press("escape")
         await _until(pilot, lambda: isinstance(app.screen, AppHistoryScreen))
         await pilot.press("k")  # the key does the same
