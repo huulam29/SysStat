@@ -1,0 +1,92 @@
+"""Command line entry point: `sysstat [tui|start|stop|daemon|install-agent|uninstall-agent|status|config]`."""
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+
+from . import config as config_mod
+from . import control, paths
+
+
+def _run(result: tuple[bool, str]) -> int:
+    ok, msg = result
+    print(msg, file=sys.stdout if ok else sys.stderr)
+    return 0 if ok else 1
+
+
+def status() -> int:
+    st = control.status()
+    if st.running:
+        print(f"Menu bar app: running (pid {st.pid})")
+    else:
+        print("Menu bar app: stopped (start it with `sysstat start` or from the dashboard's Menu bar tab)")
+    print(f"Start at login: {'on' if st.login_enabled else 'off'}")
+    print(f"Config:   {paths.config_file()}")
+    print(f"History:  {paths.db_file()}")
+    print(f"Logs:     {paths.log_dir()}")
+    if paths.db_file().exists():
+        from .store import Store
+
+        st = Store(readonly=True)
+        latest = st.latest_sample_ts()
+        n = st.db.execute("SELECT COUNT(*) FROM samples").fetchone()[0]
+        st.close()
+        if latest:
+            print(f"Records:  {n}, last {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(latest))}")
+    return 0
+
+
+def cleanup() -> int:
+    from .store import Store
+
+    cfg = config_mod.load()
+    st = Store()
+    res = st.cleanup(cfg.sampling.retention_days)
+    st.close()
+    print(f"Removed history older than {cfg.sampling.retention_days} days. "
+          f"Database: {res['before'] / 2**20:.1f} MB -> {res['after'] / 2**20:.1f} MB"
+          + ("" if res["vacuumed"] else " (not compacted: it is in use; try again with the dashboard closed)"))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="sysstat", description="macOS system monitor")
+    sub = ap.add_subparsers(dest="cmd")
+    sub.add_parser("tui", help="open the dashboard (default)")
+    sub.add_parser("start", help="start the menu bar app if it is not running")
+    sub.add_parser("stop", help="stop the menu bar app")
+    d = sub.add_parser("daemon", help="run the collector and menu bar app in the foreground")
+    d.add_argument("--headless", action="store_true", help="no menu bar, just collect and alert")
+    d.add_argument("--log-file", action="store_true", help="log to ~/Library/Logs/sysstat instead of stderr")
+    sub.add_parser("install-agent", help="start the menu bar app at login (and start it now)")
+    sub.add_parser("uninstall-agent", help="don't start the menu bar app at login")
+    sub.add_parser("status", help="show whether the menu bar app runs, and file locations")
+    sub.add_parser("config", help="print the config file path (creates it with defaults)")
+    sub.add_parser("cleanup", help="delete expired history and compact the database now (also runs daily)")
+    args = ap.parse_args(argv)
+
+    if args.cmd in (None, "tui"):
+        from .tui.app import run
+
+        return run()
+    if args.cmd == "start":
+        return _run(control.start())
+    if args.cmd == "stop":
+        return _run(control.stop())
+    if args.cmd == "daemon":
+        from . import daemon
+
+        return daemon.run_headless() if args.headless else daemon.run_menubar(to_file=args.log_file)
+    if args.cmd == "install-agent":
+        return _run(control.enable_login())
+    if args.cmd == "uninstall-agent":
+        return _run(control.disable_login())
+    if args.cmd == "status":
+        return status()
+    if args.cmd == "cleanup":
+        return cleanup()
+    if args.cmd == "config":
+        print(config_mod.ensure_exists())
+        return 0
+    return 2

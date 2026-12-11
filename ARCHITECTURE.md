@@ -1,0 +1,294 @@
+# SysStat architecture
+
+SysStat is a macOS-only system monitor in the spirit of Stats / iStat Menus: CPU, memory and disk in
+the menu bar, threshold alerts in Notification Center, and a terminal dashboard. Its distinguishing
+feature is a 7-day history of **which apps** caused each spike, browsable per app.
+
+This document describes how it is built and records the decisions behind it, with the reason for
+each. Usage is in [README.md](README.md).
+
+## 1. Overview
+
+```
+Menu bar app (one background process: sysstat daemon, optionally started at login by launchd)
+  Collector (psutil, sysctl) ──► Monitor.tick() every 5 s
+                                   ├─► alert Engine ──► macOS notification (osascript)
+                                   ├─► menu bar title / dropdown (rumps, AppKit)
+                                   ├─► every 30 s: history row ──► Store (SQLite, WAL)
+                                   └─► hourly prune, daily cleanup (VACUUM)
+
+Dashboard (Textual, only while open: sysstat)
+  Live tab ──► its own Collector, every 2 s
+  History, Alerts, Menu bar tabs ──► Store, read-only
+  Enter on an app ──► app history screen
+  Settings tab ──► config.toml ──► reloaded by the menu bar app on its next tick
+```
+
+Two processes, one database, one config file:
+
+| Process | Role | Started by |
+|---|---|---|
+| **Menu bar app** (`sysstat daemon`) | Samples, alerts, records history, shows the menu bar item | launchd at login, `sysstat start`, or the dashboard's Menu bar tab |
+| **Dashboard** (`sysstat`) | Viewer and settings editor | The user, in a terminal |
+
+The dashboard never needs the daemon to be running (its Live tab samples on its own), and the daemon
+never needs the dashboard.
+
+## 2. Technology decisions
+
+| Decision | Choice | Why |
+|---|---|---|
+| Language | **Python core** + a small **bash launcher** (`./sysstat`) | Textual (the requested TUI framework) is Python, so one language for everything. psutil gives per-process data directly; parsing `top`/`ps`/`vm_stat` in bash would be fragile. Bash only resolves the project path and runs the venv's Python. |
+| TUI | **Textual** + **textual-plotext** for charts | Requested by the user; plotext draws line charts in the terminal. |
+| Menu bar | **rumps** (PyObjC) | Lets the same Python process own the menu bar item; no separate Swift app. |
+| Metrics | **psutil**, plus `sysctl kern.memorystatus_vm_pressure_level` via ctypes | psutil covers CPU, memory, swap, disks, processes. Memory pressure is macOS-specific and read with one syscall. |
+| Storage | **SQLite** (stdlib `sqlite3`), **WAL** mode | No server; fast time-range queries; WAL lets the daemon write while the dashboard reads. See §5. |
+| Config | **TOML** (`tomllib` to read, `tomli-w` to write) | Human-editable, and the Settings tab can write it back. |
+| Notifications | **`osascript display notification`** | Built in, no extra install. Trade-off accepted: notifications appear under "Script Editor". `terminal-notifier` was the alternative. |
+| Environment | **uv**-managed `.venv` inside the project | Nothing installed globally; `install.sh` runs `uv sync`. |
+| Platform | **macOS only** | Uses launchd, AppKit, osascript, macOS sysctls. `install.sh` refuses other systems. |
+
+Dependencies: Python ≥ 3.11 (uv chose 3.14), `psutil`, `rumps` (+ `pyobjc-core`,
+`pyobjc-framework-Cocoa`), `textual` (+ `rich`), `textual-plotext` (+ `plotext`), `tomli-w`;
+dev: `pytest`, `pytest-asyncio`. No database server, Docker, Node, root or Homebrew packages.
+
+## 3. Source layout
+
+```
+sysstat                 bash launcher (follows symlinks, runs .venv/bin/python -m sysstat)
+install.sh              uv sync, link ~/.local/bin/sysstat, create config, install LaunchAgent (--no-agent to skip)
+uninstall.sh            remove agent and link; --purge also deletes config, history, logs
+src/sysstat/
+  cli.py                subcommands: tui (default), start, stop, daemon [--headless] [--log-file],
+                        install-agent, uninstall-agent, status, config, cleanup
+  paths.py              file locations; each overridable by env var (used by tests)
+  config.py             dataclasses + defaults, TOML load/save, mtime-based Watcher
+  collector.py          Snapshot of CPU / memory / disks / per-app usage
+  apps.py               process → app name (outermost .app bundle)
+  mempressure.py        memory pressure level via sysctl
+  alerts.py             rule evaluation: sustain, cooldown, pause, spike events (pure logic)
+  notify.py             osascript notification
+  store.py              SQLite schema, writes, queries, prune, cleanup
+  daemon.py             Monitor (everything but UI), menu bar app, headless loop, priority, signals
+  control.py            start / stop / status of the menu bar app, start-at-login on/off
+  selfusage.py          CPU/memory of one process over a sliding window
+  tui/app.py            Textual App, tabs, key bindings, opens the app-history screen
+  tui/live.py           Live tab
+  tui/history.py        History tab (chart, Details, Spikes, rankings, SysStat itself)
+  tui/app_history.py    one app's history (full screen)
+  tui/alerts_view.py    Alerts tab
+  tui/settings.py       Settings tab
+  tui/menubar.py        Menu bar tab (purpose, status, controls, SysStat's own usage)
+tests/                  pytest suite (unit + Textual pilot tests); never touches real config/history
+```
+
+## 4. The background process
+
+### 4.1 One process for collector, alerts and menu bar
+Decision: the collector, the alert engine, the history writer and the menu bar item are **one
+process** (`Monitor` + a rumps `App`). History and alerts must keep working while the dashboard is
+closed, and one process means one sampling pass feeds all three. `sysstat daemon --headless` runs the
+same `Monitor` without the menu bar (for testing or SSH sessions).
+
+A lock file (`daemon.lock`, `fcntl.flock`) guarantees a single instance. A second instance exits with
+status 0, so launchd does not keep restarting it.
+
+### 4.2 Running it: launchd, optional
+- **Start at login is optional.** Originally `sysstat` auto-started the menu bar app; the user decided
+  it should not always run, so starting is an explicit choice: the dashboard's **Menu bar** tab (Start,
+  Stop, "Start automatically when I log in"), or `sysstat start | stop | install-agent | uninstall-agent`.
+- LaunchAgent `com.sysstat.agent`: `RunAtLoad`, `KeepAlive = {SuccessfulExit: false}` (restart after a
+  crash, but **not** after "Quit SysStat" or Stop, which exit cleanly), `LimitLoadToSessionType = Aqua`
+  (needs the GUI session for the menu bar), logs to `~/Library/Logs/sysstat/`.
+- Stop sends SIGTERM to the PID in the lock file; the daemon closes open spikes and exits 0.
+- Turning start-at-login on while a manually started copy runs hands it over to launchd (stop, then
+  bootstrap) so there is only ever one copy. Turning it off keeps the app running for the session.
+
+### 4.3 Sampling
+| Setting | Default | Notes |
+|---|---|---|
+| Live sample | every **5 s** | Menu bar title and alert evaluation |
+| History row | every **30 s** | ~20k rows per 7 days |
+| Retention | **7 days** | Pruned hourly, cleaned daily |
+
+A history row is the **aggregate of the live samples in its window**, not a single sample: average
+system CPU, peak memory/swap/pressure, per-app average CPU and peak memory. A burst between two
+history rows is therefore not lost.
+
+### 4.4 Per-app attribution
+- Processes are grouped into the **outermost `.app` bundle** in their executable path, so all Chrome
+  helpers count as "Google Chrome". Other processes keep their process name.
+- SysStat's own processes (`python -m sysstat …`) are labelled **"SysStat"**, not "python", so its own
+  share is visible like any other app's.
+- Per-app CPU is % of one core summed over the app's processes and can exceed 100%. System CPU is 0–100%.
+- Root-owned processes cannot be read by a normal user; they are skipped (see §7).
+
+### 4.5 Alerts
+- Rule = value past a threshold **sustained for N seconds**, then a per-rule **cooldown** (default 10 min)
+  before the same rule/scope alerts again. Chosen over immediate alerts to avoid noise from short bursts.
+- Default rules (all editable in Settings / config.toml):
+
+| Rule | Default |
+|---|---|
+| CPU total | > 85% for 30 s |
+| Memory used | > 90% for 30 s, **or** macOS memory pressure "critical" |
+| Disk free (per volume) | < 10%, immediate, 1 h cooldown |
+| One app's CPU | > 80% for 2 min |
+| One app's memory | > 4 GB for 30 s |
+
+- **Pause alerts** (1 hour / until resumed) from the menu suppresses notifications only.
+- The engine (`alerts.Engine`) is pure: snapshot in, alerts and spike events out. It is unit-tested
+  with a fake clock.
+
+### 4.6 Spikes
+A spike is a **sustained breach of any rule**. It opens when the rule's duration is met (starting at the
+first breaching sample), records the **apps on top at its peak** (updated whenever a new peak is
+reached), and closes when the value drops back. Spikes are recorded even while alerts are paused or
+notifications are off: history should be complete regardless of whether anyone was notified. Spikes
+left open by a crash are closed when the store is next opened; SIGTERM closes them cleanly.
+
+### 4.7 Menu bar
+Title `C 23% M 61%`. Dropdown: memory and swap, free space per volume, top 3 apps by CPU, recent alerts,
+Pause alerts, Open dashboard (runs `sysstat tui` in Terminal), Edit config file, SysStat's own usage,
+Quit.
+
+### 4.8 Config reload
+The daemon checks `config.toml`'s mtime every tick and reloads on change, so Settings saved in the
+dashboard apply within one sample, with no restart. A malformed file falls back to defaults (logged);
+unknown keys and wrongly typed values are ignored individually.
+
+## 5. Data model (SQLite)
+
+File: `~/Library/Application Support/sysstat/history.db`, WAL mode. The daemon is the only writer; the
+dashboard opens it read-only (`mode=ro`).
+
+| Table | One row per | Contents |
+|---|---|---|
+| `samples` | history tick | ts, cpu, mem_pct, mem_used, swap_used, pressure |
+| `disk_samples` | tick × volume | ts, mount, label, pct_used, free_bytes |
+| `app_samples` | tick × top app | ts, app, cpu, rss, kind (`cpu` / `mem`): top 5 by CPU and top 5 by memory |
+| `app_usage` | tick × active app | ts, app, cpu, rss: every app ≥ 0.5% CPU **or** ≥ 50 MB, plus the top lists |
+| `spikes` | spike | rule, scope, start_ts, end_ts, peak, top_apps (JSON) |
+| `alerts` | notification sent | ts, rule, scope, value, threshold, message |
+| `self_samples` | tick | SysStat's own cpu/rss, and all SysStat processes together (total_cpu/total_rss) |
+| `meta` | key | e.g. `last_cleanup` |
+
+Decisions:
+- **SQLite over JSON Lines / CSV** (asked and confirmed): indexed range queries ("top apps between 14:00
+  and 14:30 yesterday"), safe concurrent reader/writer, cheap retention by `DELETE`.
+- **Top lists always, plus active apps** (asked and confirmed). Initially only the top 5 by CPU and memory
+  were stored. To show any app's history, every *active* app is recorded too: about 10 apps per row on
+  the development Mac, ≈ 9 MB per week. Recording every app (~290 per row, ≈ 250 MB per week) was
+  rejected. Below both limits an app reads as idle (0); the UI says that this also covers "not running".
+  Both limits are configurable (`sampling.app_min_cpu`, `sampling.app_min_mem_mb`).
+- **Schema evolves by `CREATE … IF NOT EXISTS`**; queries on newer tables tolerate older databases
+  (return empty) so a dashboard can open a file written by an older daemon.
+- **Maintenance:** hourly prune of rows older than the retention period; **daily cleanup** in the
+  daemon (prune, `VACUUM`, `wal_checkpoint(TRUNCATE)`), also at start-up when a day has passed since
+  the last one, and on demand with `sysstat cleanup`. Chosen over a separate scheduled job: nothing is
+  written while the daemon is stopped, so there is nothing to clean then. If an open dashboard blocks
+  `VACUUM`, rows are still deleted and compaction is retried the next day.
+
+## 6. The dashboard
+
+Tabs (keys `1`–`5`, `q` quits):
+
+| Tab | Shows | Data source |
+|---|---|---|
+| **Live** | CPU/memory gauges and 5-minute sparklines, disks, all apps sortable by CPU/memory (`s`) | Its own `Collector`, every 2 s |
+| **History** | Range 1h/24h/7d; CPU+memory chart with a time cursor (←/→, shift ×10); **Details** panel (top right) with the top apps at the cursor or the selected spike; full-width tabs: Spikes, App ranking (CPU), App ranking (memory), SysStat itself | SQLite |
+| **Alerts** | Every notification in the last 7 days | SQLite |
+| **Settings** | All rules (enabled, threshold, duration, cooldown), notifications, pressure alert, intervals, retention, top N, app-history limits; validated before saving | config.toml |
+| **Menu bar** | What the menu bar app does, what is lost when it is not running, live status, Start/Stop, start-at-login switch, SysStat's own resource use (live and last 7 days) | control.py, psutil, SQLite |
+
+**App history screen:** Enter on an app in the Live table, a History ranking, or a per-app spike opens
+that app's history: range 1h / 6h / 24h / 3d / 7d, CPU and memory chart, averages and peaks with times,
+share of time active, and every spike it caused or was among the top apps for. Esc goes back; tab keys
+close it and switch tab.
+
+UI decisions made along the way:
+- Charts plot **the peak per point** when downsampling (≤ 400 points), so spikes stay visible at 7 days.
+- Chart x-axis labels are computed by SysStat, not by plotext's date parser, which ignored the local
+  timezone (labels were 7 hours off).
+- The Spikes table only moves the chart cursor when the user highlights a row (not when it refills).
+- Details sits in the top-right corner beside the range selector and chart, so the tables below get
+  the full width (user request).
+- History hints point to the Menu bar tab when no recent records exist.
+
+## 7. SysStat's own footprint
+
+Requirement from the user: a monitor must not itself cause the spikes it reports (unlike Activity
+Monitor). Measured on the development Mac (~500 processes); CPU is % of one core:
+
+| Part | Before | After |
+|---|---|---|
+| Menu bar app, average | 0.50% | ~0.2–0.3% |
+| Work per 5-s sample | 4.1 ms | 0.75 ms |
+| Dashboard, Live tab | 1.3% | ~1.2% (only while visible) |
+| Dashboard, other tabs | Live kept sampling | 0.1–0.3% |
+
+How:
+- **One syscall per process per sample.** psutil's public API wraps `proc_pidtaskinfo` in Python
+  layers costing ~5× the call. The collector calls psutil's C function directly, **after verifying it
+  at start-up against the public API** for its own PID, and falls back to the public API if anything
+  differs. CPU % is computed from cpu-time deltas; names (exe path, cmdline) are resolved only for new
+  PIDs; PID reuse is detected by CPU time going backwards.
+- **Unreadable root processes are skipped** until they exit, instead of raising an exception every tick.
+- **Menu bar:** the dropdown is filled only when opened (NSMenu delegate `menuWillOpen:`); the title is
+  redrawn only when its text changes; the NSTimer has a tolerance so macOS can coalesce wake-ups.
+- **Priority:** the agent is `ProcessType = Standard` (it was `Interactive`, which exempts a job from
+  throttling), and the process sets **QoS "utility"** plus `nice 5`. Utility rather than background QoS,
+  because background can make the menu lag exactly when the system is busy.
+- **Dashboard:** each tab refreshes only while visible; the Live table updates cells in place instead
+  of rebuilding (rebuilding forced a full layout each time); static text is re-rendered only when changed.
+
+**Tracking it over time** (so a future regression can be investigated):
+- `self_samples` stores, every history row, the daemon's exact CPU over the interval (cpu-time delta,
+  so all of its work counts) and its memory, plus all SysStat processes together. The first interval
+  after start-up is skipped so start-up work does not appear as a spike at every login.
+- Shown in **History › SysStat itself** (chart, average, peaks with times) and as a 7-day summary in the
+  Menu bar tab, next to live readings. The menu bar dropdown shows the last minute.
+- Any interval above **5% CPU** is logged as a warning in `~/Library/Logs/sysstat/sysstat.log`.
+- Memory fluctuates between ~30 and ~70 MB because macOS compresses idle pages; it is not growth.
+
+## 8. Logging
+
+Per the user's global rule, routine activity is **not** logged at INFO: only start/stop, alerts, spike
+start/end, config reloads, cleanups, warnings and errors. Per-tick detail (e.g. "history row written")
+is DEBUG, enabled with `SYSSTAT_DEBUG=1`. The log rotates at 1 MB × 3.
+
+## 9. Files on disk
+
+| Path | Contents |
+|---|---|
+| `~/.config/sysstat/config.toml` | Settings |
+| `~/Library/Application Support/sysstat/history.db` (+ `-wal`, `-shm`) | History |
+| `~/Library/Application Support/sysstat/daemon.lock` | Single-instance lock, holds the daemon PID |
+| `~/Library/Logs/sysstat/` | `sysstat.log`, launchd `stdout.log` / `stderr.log` |
+| `~/Library/LaunchAgents/com.sysstat.agent.plist` | Only when start-at-login is on |
+| `~/.local/bin/sysstat` | Symlink to the launcher |
+
+## 10. Testing
+
+`uv run pytest`. `tests/conftest.py` points config, data and log paths at a temporary directory, so
+tests never touch real data. Coverage: app grouping, config round-trip and bad input, alert
+sustain/cooldown/pause/per-app logic, store writes/queries/prune/cleanup and older-schema tolerance,
+the fast process reader against psutil's public API, SysStat process detection, the daemon recording
+its own usage and the once-a-day cleanup, and Textual pilot tests for every tab, Settings validation,
+the Menu bar tab (with control functions mocked, because they act on the real launchd job) and opening
+an app's history with Enter.
+
+Manual checks done during development: a headless daemon with low thresholds and a `yes` CPU hog
+(alert and spike naming the culprit), SIGTERM closing spikes, the real LaunchAgent's start/stop and
+start-at-login hand-over, CPU measurements with `psutil` and macOS `sample`, and screenshots of every
+tab rendered from Textual.
+
+## 11. Known limitations
+
+- Notifications show as coming from "Script Editor" (osascript).
+- Root-owned processes (e.g. `kernel_task`, `WindowServer` details) cannot be measured without root.
+- Apps below the recording limits read as idle; idle and not running are indistinguishable.
+- Per-app history before the `app_usage` table existed only has top-5 data (gaps for quiet apps).
+- The fast process reader uses a private psutil function; it is verified at start-up and falls back
+  automatically, but a psutil upgrade could make it slower (never wrong).
+- The menu bar item has been verified by its code running without errors, not by a visual check.

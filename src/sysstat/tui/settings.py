@@ -1,0 +1,121 @@
+"""Settings tab: edit config.toml. The collector reloads the file on its next tick."""
+from __future__ import annotations
+
+from textual.app import ComposeResult
+from textual.containers import Grid, Horizontal, VerticalScroll
+from textual.widgets import Button, Input, Label, Static, Switch
+
+from .. import config as config_mod
+from .. import paths
+from ..alerts import RULE_LABELS
+from ..config import RULE_NAMES
+
+UNITS = {"cpu": "% total", "memory": "% used", "disk_free": "% free (below)", "app_cpu": "% of one core",
+         "app_memory_gb": "GB"}
+
+
+class SettingsView(VerticalScroll):
+    DEFAULT_CSS = """
+    SettingsView { padding: 0 2; }
+    .section { margin-top: 1; text-style: bold; color: $accent; }
+    .rules { grid-size: 6; grid-columns: 16 10 14 14 14 1fr; grid-rows: 3; height: auto; }
+    .rules Label { padding: 1 0 0 0; }
+    .rules .head { text-style: bold; color: $text-muted; }
+    .opts { grid-size: 2; grid-columns: 44 20; grid-rows: 3; height: auto; }
+    .opts Label { padding: 1 0 0 0; }
+    #settings-actions { height: auto; margin: 1 0; }
+    #settings-msg { padding: 1 2; }
+    """
+
+    def compose(self) -> ComposeResult:
+        cfg = config_mod.load()
+        yield Static(f"Config file: {paths.config_file()}", classes="section")
+        yield Label("Alert rules: alert when the value stays past the threshold for 'For (s)', "
+                    "then stay quiet for 'Cooldown (s)'.")
+        with Grid(classes="rules"):
+            for h in ("Rule", "Enabled", "Threshold", "For (s)", "Cooldown (s)", "Unit"):
+                yield Label(h, classes="head")
+            for name in RULE_NAMES:
+                r = getattr(cfg.alerts, name)
+                yield Label(RULE_LABELS[name])
+                yield Switch(value=r.enabled, id=f"{name}-enabled")
+                yield Input(f"{r.threshold:g}", type="number", id=f"{name}-threshold")
+                yield Input(str(r.duration), type="integer", id=f"{name}-duration")
+                yield Input(str(r.cooldown), type="integer", id=f"{name}-cooldown")
+                yield Label(UNITS[name])
+        yield Static("Options", classes="section")
+        with Grid(classes="opts"):
+            yield Label("Send macOS notifications")
+            yield Switch(value=cfg.alerts.notifications, id="notifications")
+            yield Label("Also alert on critical memory pressure")
+            yield Switch(value=cfg.alerts.memory_pressure_critical, id="pressure")
+            yield Label("Live sample interval (s)")
+            yield Input(str(cfg.sampling.live_interval), type="integer", id="live_interval")
+            yield Label("History interval (s)")
+            yield Input(str(cfg.sampling.history_interval), type="integer", id="history_interval")
+            yield Label("Keep history (days)")
+            yield Input(str(cfg.sampling.retention_days), type="integer", id="retention_days")
+            yield Label("Apps stored per record")
+            yield Input(str(cfg.sampling.top_n), type="integer", id="top_n")
+            yield Label("App history: record apps above CPU (%)")
+            yield Input(f"{cfg.sampling.app_min_cpu:g}", type="number", id="app_min_cpu")
+            yield Label("App history: or above memory (MB)")
+            yield Input(str(cfg.sampling.app_min_mem_mb), type="integer", id="app_min_mem_mb")
+        with Horizontal(id="settings-actions"):
+            yield Button("Save", variant="primary", id="save")
+            yield Button("Reset to defaults", id="defaults")
+            yield Static(id="settings-msg")
+
+    def _num(self, wid: str, minimum: float, integer: bool):
+        raw = self.query_one(f"#{wid}", Input).value.strip()
+        try:
+            v = int(raw) if integer else float(raw)
+        except ValueError:
+            raise ValueError(f"{wid}: '{raw}' is not a {'whole ' if integer else ''}number") from None
+        if v < minimum:
+            raise ValueError(f"{wid}: must be at least {minimum:g}")
+        return v
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        msg = self.query_one("#settings-msg", Static)
+        if event.button.id == "defaults":
+            config_mod.save(config_mod.Config())
+            msg.update("[green]Defaults saved.[/]")
+            self._reset_fields(config_mod.Config())
+            return
+        if event.button.id != "save":
+            return
+        cfg = config_mod.load()
+        try:
+            for name in RULE_NAMES:
+                r = getattr(cfg.alerts, name)
+                r.enabled = self.query_one(f"#{name}-enabled", Switch).value
+                r.threshold = self._num(f"{name}-threshold", 0, integer=False)
+                r.duration = self._num(f"{name}-duration", 0, integer=True)
+                r.cooldown = self._num(f"{name}-cooldown", 0, integer=True)
+            cfg.alerts.notifications = self.query_one("#notifications", Switch).value
+            cfg.alerts.memory_pressure_critical = self.query_one("#pressure", Switch).value
+            cfg.sampling.live_interval = self._num("live_interval", 1, integer=True)
+            cfg.sampling.history_interval = self._num("history_interval", 5, integer=True)
+            cfg.sampling.retention_days = self._num("retention_days", 1, integer=True)
+            cfg.sampling.top_n = self._num("top_n", 1, integer=True)
+            cfg.sampling.app_min_cpu = self._num("app_min_cpu", 0, integer=False)
+            cfg.sampling.app_min_mem_mb = self._num("app_min_mem_mb", 0, integer=True)
+        except ValueError as exc:
+            msg.update(f"[red]Not saved. {exc}[/]")
+            return
+        config_mod.save(cfg)
+        msg.update("[green]Saved.[/] The collector applies it within one sample.")
+
+    def _reset_fields(self, cfg: config_mod.Config) -> None:
+        for name in RULE_NAMES:
+            r = getattr(cfg.alerts, name)
+            self.query_one(f"#{name}-enabled", Switch).value = r.enabled
+            self.query_one(f"#{name}-threshold", Input).value = f"{r.threshold:g}"
+            self.query_one(f"#{name}-duration", Input).value = str(r.duration)
+            self.query_one(f"#{name}-cooldown", Input).value = str(r.cooldown)
+        self.query_one("#notifications", Switch).value = cfg.alerts.notifications
+        self.query_one("#pressure", Switch).value = cfg.alerts.memory_pressure_critical
+        for k in ("live_interval", "history_interval", "retention_days", "top_n", "app_min_mem_mb"):
+            self.query_one(f"#{k}", Input).value = str(getattr(cfg.sampling, k))
+        self.query_one("#app_min_cpu", Input).value = f"{cfg.sampling.app_min_cpu:g}"

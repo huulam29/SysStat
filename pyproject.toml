@@ -1,0 +1,31 @@
+[project]
+name = "sysstat"
+version = "0.1.0"
+description = "macOS system monitor: menu bar, threshold alerts, 7-day per-app history, Textual dashboard"
+requires-python = ">=3.11"
+dependencies = [
+    "psutil>=5.9",
+    "rumps>=0.4",
+    "textual>=0.80",
+    "textual-plotext>=0.2",
+    "tomli-w>=1.0",
+]
+
+[project.scripts]
+sysstat-py = "sysstat.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.23"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sysstat"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["src", "tests"]

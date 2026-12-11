@@ -1,0 +1,102 @@
+# SysStat
+
+A macOS system monitor: CPU, memory and disk in the menu bar, threshold alerts in Notification
+Center, and a terminal dashboard (Textual) with 7 days of history showing **which apps** caused
+each spike.
+
+How it is built, and why: see [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Install
+
+```bash
+./install.sh            # venv via uv, `sysstat` in ~/.local/bin, menu bar agent at login
+./install.sh --no-agent # skip the agent
+```
+
+Requires macOS and [uv](https://docs.astral.sh/uv/) (`brew install uv`).
+
+## Use
+
+| Command | What it does |
+|---|---|
+| `sysstat` | Open the dashboard (Live, History, Alerts, Settings, Menu bar tabs; keys 1-5, q to quit) |
+| `sysstat start` / `stop` | Start or stop the menu bar app (e.g. after "Quit SysStat") |
+| `sysstat status` | Whether the menu bar app runs, start at login, file locations |
+| `sysstat daemon` | Run the collector + menu bar in the foreground (`--headless` for no menu bar) |
+| `sysstat install-agent` / `uninstall-agent` | Turn start at login on / off |
+| `sysstat config` | Print the config file path |
+| `sysstat cleanup` | Delete expired history and compact the database now (also runs daily on its own) |
+
+**One app's history:** press **Enter** on an app in the Live table, in History's ranking tabs, or on
+a per-app spike. A full screen shows that app's CPU and memory for the last 1h / 6h / 24h / 3d / 7d
+(pick with the range selector), its averages and peaks with times, and every spike it was involved
+in. Esc goes back.
+
+In **History**, pick 1h / 24h / 7d, click the chart and use ←/→ (shift for ×10) to see the top
+apps at any recorded moment, or select a spike to see the apps at its peak. The ranking tabs list
+apps by peak/average CPU and memory over the range.
+
+The **Menu bar** tab explains what the menu bar app does, shows whether it is running, and has
+Start / Stop buttons and a "start at login" switch. Opening the dashboard never starts it by itself.
+
+The menu bar shows `C 23% M 61%`; its menu has disk space, top apps, recent alerts, pause alerts,
+open dashboard and edit config.
+
+## How it works
+
+- One background process (`launchd` agent `com.sysstat.agent`) samples every 5 s, evaluates alert
+  rules, updates the menu bar, and every 30 s writes a history row: system averages plus the top 5
+  apps by CPU and by memory. Helper processes are grouped under their `.app` (all Chrome helpers
+  count as "Google Chrome"). For per-app history it also records every app using at least 0.5% CPU or
+  50 MB of memory (configurable in Settings); below both it counts as idle. About 9 MB per week.
+- Once a day (and at start-up if a day has passed) the agent cleans the database: deletes rows older
+  than the retention period, compacts the file and truncates the write-ahead log.
+- An alert fires when a value stays past its threshold for *N* seconds, then waits a cooldown
+  before repeating. Each sustained breach is also stored as a *spike* with the apps on top at its peak
+  (recorded even while alerts are paused).
+- Default rules: CPU > 85% for 30 s; memory > 90% for 30 s or memory pressure critical; any volume
+  < 10% free; one app > 80% CPU for 2 min; one app > 4 GB memory for 30 s.
+
+## Staying out of the way
+
+A monitor shouldn't be one of the things it reports. Measured on an M-series Mac with ~500 processes:
+
+| Part | CPU (% of one core) | Memory |
+|---|---|---|
+| Menu bar app (always on) | ~0.2–0.3% | ~30–65 MB (Python + AppKit; macOS compresses idle pages) |
+| Dashboard, Live tab | ~1.2% | ~55 MB, only while open |
+| Dashboard, other tabs | ~0.1–0.3% | |
+
+How: one system call per process per sample (psutil's C call, verified at start-up against its public
+API), root processes we can't read are skipped, the dropdown is filled only when you open it, the
+title is redrawn only when it changes, timer wake-ups are batched with other timers by macOS, and the
+agent runs at "utility" QoS and nice 5 so it yields to your apps. Dashboard tabs only refresh while
+visible. The Menu bar tab shows SysStat's own usage live, and SysStat's processes are listed as
+"SysStat" (not "python") in the Live table and history.
+
+SysStat's own usage is also **recorded** with every history row (kept 7 days, like the rest):
+the menu bar app's exact CPU over the interval and its memory, plus all SysStat processes together
+(including an open dashboard). See it in **History › SysStat itself** (chart, average, peaks and when
+they happened) and as a 7-day summary in the Menu bar tab. An interval above 5% CPU is also logged as a
+warning in `~/Library/Logs/sysstat/sysstat.log`.
+
+## Files
+
+| Path | Contents |
+|---|---|
+| `~/.config/sysstat/config.toml` | Settings (reloaded automatically by the agent) |
+| `~/Library/Application Support/sysstat/history.db` | SQLite history, pruned to 7 days |
+| `~/Library/Logs/sysstat/` | Agent logs (errors, alerts, state changes; `SYSSTAT_DEBUG=1` for more) |
+
+## Uninstall
+
+```bash
+./uninstall.sh          # keeps config and history
+./uninstall.sh --purge  # deletes them too
+```
+
+## Development
+
+```bash
+uv run pytest
+```
