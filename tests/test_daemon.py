@@ -136,3 +136,15 @@ def test_sleep_gap_starts_a_fresh_history_window():
     m.tick()
     assert m.window.n == 1  # samples from before the sleep were not folded into the next row
     m.close()
+
+
+def test_running_version_is_reported():
+    from sysstat import __version__, control, daemon
+
+    fh = daemon._acquire_lock()
+    try:
+        st = control.status()
+        assert st.running and st.version == __version__
+    finally:
+        fh.close()
+    assert control.status().version is None  # nothing running

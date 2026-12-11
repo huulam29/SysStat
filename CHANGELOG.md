@@ -10,36 +10,18 @@ uses it as the tag's release notes, and starts a new empty Unreleased section.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
 ### Added
 
-- Menu bar app showing CPU and memory use (`C 23% M 61%`), with disk free, top apps, recent alerts,
-  pause alerts and "Open dashboard" in its menu.
-- Collector sampling CPU, memory (with memory pressure and swap) and disk free per volume every 5 s,
-  with processes grouped under their parent `.app`.
-- 7-day history in SQLite, written every 30 s: system usage, top apps by CPU and memory, and every
-  active app's usage.
-- Alerts through Notification Center when a threshold is crossed for a set time, with a cooldown:
-  system CPU, memory, memory pressure, disk free, and per-app CPU and memory.
-- Spike records naming the apps responsible for each threshold breach.
-- Terminal dashboard (Textual) with Live, History, Alerts, Settings and Menu bar tabs.
-- History tab: CPU and memory charts with a cursor, spike list, app rankings, and SysStat's own usage.
-- Per-app history: press Enter on an app in Live or History to see its usage and spikes over
-  1 hour to 7 days.
-- Settings in `~/.config/sysstat/config.toml`, editable from the dashboard and reloaded without a restart.
-- Menu bar tab to start and stop the menu bar app and turn start at login on or off (launchd agent).
-- SysStat records its own CPU and memory use, so it can be checked if it ever contributes to a spike.
-- Daily database cleanup: pruning past the retention period and compacting.
-- Install with Homebrew (`brew tap huulam29/sysstat https://github.com/huulam29/SysStat`), or from a
-  git checkout with `install.sh`.
-- `sysstat --version`.
-- CI: tests and lint on macOS, shell script checks, dependency vulnerability audit, and a full
-  Homebrew install check; Dependabot updates.
 - System processes (WindowServer, Spotlight, Time Machine and others owned by root or other users)
   are measured through `/bin/ps`, so their CPU and memory show up in Live, History and alerts. Can be
   turned off in Settings ("Also measure system processes").
 - CPU that no process accounts for (kernel work, processes that start and end between samples) is
   shown as "(kernel & short-lived)" instead of being left out.
 - Database schema version (`PRAGMA user_version`).
+- The version is shown in the dashboard header, in the menu bar menu and by `sysstat status`, along
+  with the running menu bar app's version, so you can tell when it needs a restart after an upgrade.
 
 ### Changed
 
@@ -68,4 +50,33 @@ uses it as the tag's release notes, and starts a new empty Unreleased section.
   app's spike list keep their place too, and the Live table's selection follows the app.
 - Settings checks the same ranges as the config loader, and reloads values edited in the file.
 
-[Unreleased]: https://github.com/huulam29/SysStat/commits/main
+## [0.1.0] - 2026-12-11
+
+### Added
+
+- Menu bar app showing CPU and memory use (`C 23% M 61%`), with disk free, top apps, recent alerts,
+  pause alerts and "Open dashboard" in its menu.
+- Collector sampling CPU, memory (with memory pressure and swap) and disk free per volume every 5 s,
+  with processes grouped under their parent `.app`.
+- 7-day history in SQLite, written every 30 s: system usage, top apps by CPU and memory, and every
+  active app's usage.
+- Alerts through Notification Center when a threshold is crossed for a set time, with a cooldown:
+  system CPU, memory, memory pressure, disk free, and per-app CPU and memory.
+- Spike records naming the apps responsible for each threshold breach.
+- Terminal dashboard (Textual) with Live, History, Alerts, Settings and Menu bar tabs.
+- History tab: CPU and memory charts with a cursor, spike list, app rankings, and SysStat's own usage.
+- Per-app history: press Enter on an app in Live or History to see its usage and spikes over
+  1 hour to 7 days.
+- Settings in `~/.config/sysstat/config.toml`, editable from the dashboard and reloaded without a restart.
+- Menu bar tab to start and stop the menu bar app and turn start at login on or off (launchd agent).
+- SysStat records its own CPU and memory use, so it can be checked if it ever contributes to a spike.
+- Daily database cleanup: pruning past the retention period and compacting.
+- Install with Homebrew (`brew tap huulam29/sysstat https://github.com/huulam29/SysStat`), or from a
+  git checkout with `install.sh`.
+- `sysstat --version`.
+- CI: tests and lint on macOS, shell script checks, dependency vulnerability audit, and a full
+  Homebrew install check; Dependabot updates.
+
+[Unreleased]: https://github.com/huulam29/SysStat/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/huulam29/SysStat/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/huulam29/SysStat/releases/tag/v0.1.0

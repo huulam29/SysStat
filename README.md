@@ -138,19 +138,28 @@ uv run pytest
 
 ### Changelog
 
-Record each change in [CHANGELOG.md](CHANGELOG.md) under **Unreleased** (Added, Changed, Fixed, ...)
-in the same pull request as the change.
+[CHANGELOG.md](CHANGELOG.md) lists every version, newest at the top, each with its date and what was
+Added, Changed or Fixed. Record each change under **Unreleased** in the same pull request as the change;
+releasing turns that section into the next version's. A pull request can also name its version itself:
+set `version` in `pyproject.toml` and write the `## [X.Y.Z] - date` section above the previous one
+(a test checks that the newest section matches `pyproject.toml` and that versions are newest first).
+
+The version is shown by `sysstat --version` and `sysstat status`, in the dashboard's header, and at the
+bottom of the menu bar menu. `sysstat status` and the dashboard's Menu bar tab also show the version the
+menu bar app is running, and say so when it is older than the installed one (after an upgrade it keeps
+running until it is restarted).
 
 ### Releasing a version (Homebrew)
 
 On a clean, up-to-date `main`, with this release's changes listed under Unreleased:
 
 ```bash
-scripts/release.sh 0.2.0
+scripts/release.sh 0.3.0
 ```
 
-It moves the Unreleased entries into a dated `0.2.0` section of the changelog, sets the version,
-runs the tests, tags `v0.2.0` with those entries as its notes, pushes, downloads GitHub's archive for the tag,
+It moves the Unreleased entries into a dated `0.3.0` section of the changelog (or uses the `0.3.0`
+section if the pull request already wrote one), sets the version,
+runs the tests, tags `v0.3.0` with those entries as its notes, pushes, downloads GitHub's archive for the tag,
 writes its URL and sha256 into `Formula/sysstat.rb`, and pushes that. If the archive download fails
 (for example while the repository is private), the tag stays pushed; rerun the last part with
-`scripts/release.sh --formula-only 0.2.0`.
+`scripts/release.sh --formula-only 0.3.0`.

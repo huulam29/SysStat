@@ -16,9 +16,14 @@ def _run(result: tuple[bool, str]) -> int:
 
 
 def status() -> int:
+    from . import __version__
+
     st = control.status()
+    print(f"Version:  {__version__}")
     if st.running:
-        print(f"Menu bar app: running (pid {st.pid})")
+        ver = st.version or "before 0.2.0"
+        stale = "" if ver == __version__ else " (restart it to run this version: `sysstat stop`, `sysstat start`)"
+        print(f"Menu bar app: running (pid {st.pid}, version {ver}){stale}")
     else:
         print("Menu bar app: stopped (start it with `sysstat start` or from the dashboard's Menu bar tab)")
     print(f"Start at login: {'on' if st.login_enabled else 'off'}")

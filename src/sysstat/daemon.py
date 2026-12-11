@@ -20,6 +20,7 @@ from dataclasses import replace
 
 import psutil
 
+from . import __version__
 from . import config as config_mod
 from . import notify, paths, procinfo
 from .alerts import GAP_INTERVALS, MIN_GAP, Engine, Result, SpikeEvent
@@ -284,6 +285,11 @@ def _acquire_lock(attempts: int = 15, delay: float = 0.2):
     fh.truncate()
     fh.write(str(os.getpid()))
     fh.flush()
+    # Which version is running: after an upgrade, the old one keeps running until restarted.
+    try:
+        (paths.data_dir() / "daemon.version").write_text(__version__)
+    except OSError:
+        pass
     return fh
 
 
@@ -313,7 +319,7 @@ def run_headless() -> int:
     mon = Monitor()
     signal.signal(signal.SIGTERM, lambda *_: mon.stop_event.set())
     signal.signal(signal.SIGINT, lambda *_: mon.stop_event.set())
-    log.info("SysStat daemon started (headless)")
+    log.info("SysStat %s daemon started (headless)", __version__)
     try:
         mon.run()
     finally:
@@ -383,6 +389,7 @@ def run_menubar(to_file: bool) -> int:
                     ["open", "-t", str(paths.config_file())])),
                 None,
                 self.self_item,
+                rumps.MenuItem(f"SysStat {__version__}"),
                 rumps.MenuItem("Quit SysStat", callback=self.quit),
             ]
             self._delegate = MenuDelegate.alloc().init()  # keep a reference: NSMenu holds it weakly
@@ -462,7 +469,7 @@ def run_menubar(to_file: bool) -> int:
         MachSignals.signal(signal.SIGTERM, on_term)
     except ImportError:
         signal.signal(signal.SIGTERM, on_term)
-    log.info("SysStat daemon started")
+    log.info("SysStat %s daemon started", __version__)
     app = App()
     worker.start()
     app.run()

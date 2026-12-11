@@ -5,6 +5,7 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.widgets import Footer, Header, TabbedContent, TabPane
 
+from .. import __version__
 from ..store import Store
 from .alerts_view import AlertsView
 from .history import HistoryView
@@ -15,7 +16,7 @@ from .settings import SettingsView
 
 class SysStatApp(App):
     TITLE = "SysStat"
-    SUB_TITLE = "CPU · Memory · Disk"
+    SUB_TITLE = f"v{__version__} · CPU · Memory · Disk"
     BINDINGS = [
         Binding("q", "quit", "Quit"),
         Binding("1", "tab('live')", "Live"),

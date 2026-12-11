@@ -280,3 +280,23 @@ async def test_settings_rejects_out_of_range_and_reloads_hand_edits(tmp_path):
         await pilot.press("1", "4")  # leave the tab and come back
         await pilot.pause()
         assert app.query_one("#cpu-threshold").value == "42"
+
+
+async def test_versions_are_shown_and_a_stale_menu_bar_app_is_flagged(tmp_path, monkeypatch):
+    from sysstat import __version__, control
+    from sysstat.tui import menubar
+
+    running = {"version": "0.1.0"}
+    monkeypatch.setattr(menubar.control, "status",
+                        lambda: control.Status(True, 123, None, False, False, running["version"]))
+    app = SysStatApp(store=seeded_store(tmp_path))
+    async with app.run_test(size=(150, 50)) as pilot:
+        assert f"v{__version__}" in app.sub_title
+        await pilot.press("5")
+        await pilot.pause()
+        status = str(app.query_one("#mb-status").render())
+        assert "version 0.1.0" in status and "Stop, then Start" in status
+        running["version"] = __version__
+        app.query_one(menubar.MenuBarView).refresh_status()
+        await pilot.pause()
+        assert "Stop, then Start" not in str(app.query_one("#mb-status").render())
