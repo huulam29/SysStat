@@ -57,3 +57,28 @@ def test_refuses_empty_or_duplicate():
 
 def test_project_changelog_is_well_formed():
     changelog.split((ROOT / "CHANGELOG.md").read_text())
+
+
+def test_notes_of_a_prepared_version():
+    first, _ = changelog.release(DOC, "0.1.0", "2026-12-11", REPO)
+    second_doc = first.replace("## [Unreleased]\n", "## [Unreleased]\n\n### Fixed\n\n- A bug.\n", 1)
+    second, _ = changelog.release(second_doc, "0.2.0", "2027-01-05", REPO)
+    assert changelog.section(second, "0.2.0") == "### Fixed\n\n- A bug."
+    assert changelog.section(second, "0.1.0") == "### Added\n\n- New thing."
+    assert changelog.section(second, "0.3.0") is None
+
+
+def test_repository_changelog_lists_versions_newest_first():
+    import re
+
+    text = (ROOT / "CHANGELOG.md").read_text()
+    versions = re.findall(r"^## \[(\d+)\.(\d+)\.(\d+)\]", text, re.M)
+    assert versions, "CHANGELOG.md has no version sections"
+    as_tuples = [tuple(map(int, v)) for v in versions]
+    assert as_tuples == sorted(as_tuples, reverse=True)
+    assert text.index("## [Unreleased]") < text.index("## [%s.%s.%s]" % versions[0])
+    # The newest version is the one the package declares.
+    pyproject = (ROOT / "pyproject.toml").read_text()
+    declared = re.search(r'^version = "([^"]+)"', pyproject, re.M).group(1)
+    assert declared == "%s.%s.%s" % versions[0]
+    assert all(changelog.section(text, "%s.%s.%s" % v) for v in versions)

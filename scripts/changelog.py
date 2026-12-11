@@ -2,6 +2,8 @@
 """Keep CHANGELOG.md in step with releases. Used by scripts/release.sh.
 
   changelog.py check                       exit 1 if Unreleased has no entries
+  changelog.py notes X.Y.Z                 print X.Y.Z's section (exit 1 if there is none), for a
+                                           version whose section was written in its pull request
   changelog.py release X.Y.Z YYYY-MM-DD    move Unreleased into a dated X.Y.Z section,
                                            add a new empty Unreleased, update the links,
                                            and print the version's notes (for the tag)
@@ -56,11 +58,24 @@ def release(text: str, version: str, date: str, repo_url: str) -> tuple[str, str
     return "\n".join(parts) + "\n", body
 
 
+def section(text: str, version: str) -> str | None:
+    """The body of an existing X.Y.Z section, or None."""
+    _, _, older, _ = split(text)
+    m = re.search(rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)", older, re.M | re.S)
+    return m.group(1).strip("\n") if m and has_entries(m.group(1)) else None
+
+
 def main(argv: list[str]) -> int:
     path = Path(__file__).resolve().parents[1] / "CHANGELOG.md"
     text = path.read_text()
     if argv[:1] == ["check"]:
         return 0 if has_entries(split(text)[1]) else 1
+    if len(argv) == 2 and argv[0] == "notes":
+        body = section(text, argv[1])
+        if body is None:
+            return 1
+        print(body)
+        return 0
     if len(argv) == 4 and argv[0] == "release":
         new, notes = release(text, argv[1], argv[2], argv[3].rstrip("/"))
         path.write_text(new)

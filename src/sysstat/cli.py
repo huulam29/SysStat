@@ -16,9 +16,14 @@ def _run(result: tuple[bool, str]) -> int:
 
 
 def status() -> int:
+    from . import __version__
+
     st = control.status()
+    print(f"Version:  {__version__}")
     if st.running:
-        print(f"Menu bar app: running (pid {st.pid})")
+        ver = st.version or "before 0.2.0"
+        stale = "" if ver == __version__ else " (restart it to run this version: `sysstat stop`, `sysstat start`)"
+        print(f"Menu bar app: running (pid {st.pid}, version {ver}){stale}")
     else:
         print("Menu bar app: stopped (start it with `sysstat start` or from the dashboard's Menu bar tab)")
     print(f"Start at login: {'on' if st.login_enabled else 'off'}")
@@ -28,10 +33,10 @@ def status() -> int:
     if paths.db_file().exists():
         from .store import Store
 
-        st = Store(readonly=True)
-        latest = st.latest_sample_ts()
-        n = st.db.execute("SELECT COUNT(*) FROM samples").fetchone()[0]
-        st.close()
+        db = Store(readonly=True)
+        latest = db.latest_sample_ts()
+        n = db.db.execute("SELECT COUNT(*) FROM samples").fetchone()[0]
+        db.close()
         if latest:
             print(f"Records:  {n}, last {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(latest))}")
     return 0

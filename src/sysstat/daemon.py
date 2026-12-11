@@ -1,4 +1,9 @@
-"""Background process: collector + alert engine + history writer + menu bar app."""
+"""Background process: collector + alert engine + history writer + menu bar app.
+
+Sampling, alert evaluation and database work run on one worker thread (`Monitor.run`), so a slow
+disk, a busy database or a slow `ps` never freezes the menu bar. The AppKit main thread only redraws
+the title and fills the menu from `Monitor.latest`.
+"""
 from __future__ import annotations
 
 import fcntl
@@ -6,16 +11,19 @@ import logging
 import logging.handlers
 import os
 import signal
+import sqlite3
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import replace
 
 import psutil
 
+from . import __version__
 from . import config as config_mod
-from . import notify, paths
-from .alerts import Engine, Result
+from . import notify, paths, procinfo
+from .alerts import GAP_INTERVALS, MIN_GAP, Engine, Result, SpikeEvent
 from .collector import SELF_APP, AppUsage, Collector, Snapshot
 from .store import Store
 
@@ -76,21 +84,26 @@ class _Window:
 
 
 class Monitor:
-    """Everything except the UI. `tick()` is called every live_interval seconds."""
+    """Everything except the UI. `tick()` takes one sample; `run()` calls it every live_interval
+    seconds until stopped. Other threads read `latest` and `recent()`."""
 
     def __init__(self) -> None:
         config_mod.ensure_exists()
         self.watcher = config_mod.Watcher()
-        self.collector = Collector()
-        self.store = Store()
+        self.collector = Collector(system_processes=self.cfg.sampling.system_processes)
+        self.store = Store(owner=True, recover=True)
         self.engine = Engine()
         self.window = _Window()
         self.last_history = time.time()
         self.last_prune = 0.0
+        self.last_tick: float | None = None
         self.spike_ids: dict[tuple[str, str], int] = {}
+        self._unsaved: dict[tuple[str, str], SpikeEvent] = {}  # spikes whose "open" row failed to write
         self.latest: Snapshot | None = None
-        self.recent_alerts: list[tuple[float, str]] = []
+        self._lock = threading.Lock()
+        self._recent_alerts: list[tuple[float, str]] = []
         self.alert_seq = 0
+        self.stop_event = threading.Event()
         self._me = psutil.Process()
         self._me_cpu0 = self._cpu_seconds()
         self._me_wall0 = time.monotonic()
@@ -100,13 +113,35 @@ class Monitor:
     def cfg(self) -> config_mod.Config:
         return self.watcher.config
 
+    def recent(self) -> list[tuple[float, str]]:
+        with self._lock:
+            return list(self._recent_alerts)
+
+    def run(self) -> None:
+        """Sample until stop_event is set. Errors are logged and the loop goes on."""
+        while not self.stop_event.is_set():
+            t0 = time.monotonic()
+            try:
+                self.tick()
+            except Exception:
+                log.exception("Tick failed")
+            self.stop_event.wait(max(0.5, self.cfg.sampling.live_interval - (time.monotonic() - t0)))
+
     def tick(self) -> Snapshot:
-        self.watcher.poll()
+        if self.watcher.poll():
+            self.collector.system_processes = self.cfg.sampling.system_processes
         snap = self.collector.sample()
+        now = snap.ts
+        gap = max(MIN_GAP, GAP_INTERVALS * self.cfg.sampling.live_interval)
+        if self.last_tick is not None and now - self.last_tick > gap:
+            # The Mac slept: don't fold samples from before the sleep into a row stamped after it.
+            log.info("Resumed after %.0f s without samples (sleep?)", now - self.last_tick)
+            self.window = _Window()
+            self.last_history = now
+        self.last_tick = now
         self.latest = snap
         self.window.add(snap)
         self._handle(self.engine.evaluate(snap, self.cfg), snap)
-        now = snap.ts
         if now - self.last_history >= self.cfg.sampling.history_interval:
             agg = self.window.result()
             if agg is not None:
@@ -141,7 +176,7 @@ class Monitor:
         it did counts: sampling, alerts, database, menu bar), plus all SysStat processes together."""
         try:
             cpu_s, wall = self._cpu_seconds(), time.monotonic()
-            rss = self._me.memory_info().rss
+            mem = procinfo.footprint() or self._me.memory_info().rss
         except (psutil.Error, OSError):
             return
         elapsed = wall - self._me_wall0
@@ -151,35 +186,67 @@ class Monitor:
             self._self_started = True
             return
         total = next((a for a in agg.apps if a.name == SELF_APP), None)
-        self.store.add_self_sample(ts, cpu, rss, max(total.cpu if total else 0.0, cpu),
-                                   max(total.rss if total else 0, rss))
+        self.store.add_self_sample(ts, cpu, mem, max(total.cpu if total else 0.0, cpu),
+                                   max(total.rss if total else 0, mem))
         if cpu > 5:  # far above its normal ~0.3%: leave a trace in the log too
             log.warning("SysStat itself used %.1f%% CPU over the last %.0fs", cpu, elapsed)
 
     def _handle(self, res: Result, snap: Snapshot) -> None:
-        for ev in res.spikes:
-            key = (ev.rule, ev.scope)
-            if ev.action == "open":
-                self.spike_ids[key] = self.store.open_spike(ev.rule, ev.scope, ev.ts, ev.value, ev.top_apps or [])
-                log.info("Spike started: %s %s value=%.1f", ev.rule, ev.scope, ev.value)
-            elif ev.action == "update" and ev.new_peak and key in self.spike_ids:
-                self.store.update_spike(self.spike_ids[key], ev.value, ev.top_apps)
-            elif ev.action == "close" and key in self.spike_ids:
-                self.store.close_spike(self.spike_ids.pop(key), ev.ts)
-                log.info("Spike ended: %s %s", ev.rule, ev.scope)
+        # Notify first: a database problem (disk full, locked) must never cost the user an alert.
         for a in res.alerts:
             log.info("Alert: %s", a.message)
-            self.store.add_alert(a.ts, a.rule, a.scope, a.value, a.threshold, a.message)
-            self.alert_seq += 1
-            self.recent_alerts.insert(0, (a.ts, a.message))
-            del self.recent_alerts[10:]
-            notify.send(a.title, a.message)
+            try:
+                self.alert_sink(a)
+            except Exception:
+                log.exception("Could not show the alert; sending a notification instead")
+                notify.send(a.title, a.message)
+            with self._lock:
+                self.alert_seq += 1
+                self._recent_alerts.insert(0, (a.ts, a.message))
+                del self._recent_alerts[10:]
+            self._db("record alert", self.store.add_alert, a.ts, a.rule, a.scope, a.value, a.threshold, a.message)
+        for ev in res.spikes:
+            self._spike(ev)
+
+    def alert_sink(self, a) -> None:
+        """Deliver an alert. The menu bar app replaces this with on-screen cards."""
+        notify.send(a.title, a.message)
+
+    def _db(self, what: str, fn, *args):
+        try:
+            return fn(*args)
+        except (sqlite3.Error, OSError) as exc:
+            log.error("Could not %s: %s", what, exc)
+            return None
+
+    def _spike(self, ev: SpikeEvent) -> None:
+        key = (ev.rule, ev.scope)
+        if ev.action == "open":
+            self._unsaved[key] = ev
+            log.info("Spike started: %s %s value=%.1f", ev.rule, ev.scope, ev.value)
+        pending = self._unsaved.get(key)
+        if pending is not None and key not in self.spike_ids:
+            # Write the spike's row now (or retry, if an earlier write failed).
+            sid = self._db("record spike", self.store.open_spike, pending.rule, pending.scope, pending.ts,
+                           pending.value, pending.top_apps or [])
+            if sid is None:
+                if ev.action == "close":
+                    self._unsaved.pop(key, None)  # give up on it
+                return
+            self.spike_ids[key] = sid
+            del self._unsaved[key]
+        if ev.action == "update" and ev.new_peak and key in self.spike_ids:
+            self._db("update spike", self.store.update_spike, self.spike_ids[key], ev.value, ev.top_apps)
+        elif ev.action == "close" and key in self.spike_ids:
+            self._db("close spike", self.store.close_spike, self.spike_ids.pop(key), ev.ts)
+            log.info("Spike ended: %s %s", ev.rule, ev.scope)
 
     def close(self) -> None:
         # Close open spikes so the history shows when monitoring stopped.
-        now = time.time()
+        end = self.last_tick or time.time()
         for sid in self.spike_ids.values():
-            self.store.close_spike(sid, now)
+            self._db("close spike", self.store.close_spike, sid, end)
+        self.spike_ids.clear()
         self.store.close()
 
 
@@ -191,6 +258,7 @@ def lower_priority() -> None:
 
     QoS "utility" makes macOS prefer efficiency cores and yield to user-facing apps, while the
     menu stays responsive (pure "background" QoS can make it lag when the system is busy).
+    Threads started afterwards inherit it.
     """
     try:
         import ctypes
@@ -206,18 +274,30 @@ def lower_priority() -> None:
         pass
 
 
-def _acquire_lock():
+def _acquire_lock(attempts: int = 15, delay: float = 0.2):
+    """Single-instance lock. Retried briefly: `sysstat status` and the dashboard probe the lock by
+    taking it for an instant, and a daemon starting at that moment must not conclude it is a
+    second copy."""
     paths.data_dir().mkdir(parents=True, exist_ok=True)
     fh = open(paths.data_dir() / "daemon.lock", "a+")  # don't truncate: another daemon may hold it
-    try:
-        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        fh.close()
-        return None
+    for i in range(attempts):
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            if i == attempts - 1:
+                fh.close()
+                return None
+            time.sleep(delay)
     fh.seek(0)
     fh.truncate()
     fh.write(str(os.getpid()))
     fh.flush()
+    # Which version is running: after an upgrade, the old one keeps running until restarted.
+    try:
+        (paths.data_dir() / "daemon.version").write_text(__version__)
+    except OSError:
+        pass
     return fh
 
 
@@ -245,18 +325,11 @@ def run_headless() -> int:
         return 0
     lower_priority()
     mon = Monitor()
-    def on_term(*_):
-        raise KeyboardInterrupt
-
-    signal.signal(signal.SIGTERM, on_term)
-    log.info("SysStat daemon started (headless)")
+    signal.signal(signal.SIGTERM, lambda *_: mon.stop_event.set())
+    signal.signal(signal.SIGINT, lambda *_: mon.stop_event.set())
+    log.info("SysStat %s daemon started (headless)", __version__)
     try:
-        while True:
-            t0 = time.time()
-            mon.tick()
-            time.sleep(max(0.5, mon.cfg.sampling.live_interval - (time.time() - t0)))
-    except KeyboardInterrupt:
-        pass
+        mon.run()
     finally:
         mon.close()
         log.info("SysStat daemon stopped")
@@ -273,12 +346,42 @@ def run_menubar(to_file: bool) -> int:
         return 0
     lower_priority()
     mon = Monitor()
+    worker = threading.Thread(target=mon.run, name="sysstat-monitor", daemon=True)
 
     from AppKit import NSObject  # pyobjc, installed with rumps
 
     from .selfusage import ProcUsage
 
     me = ProcUsage()
+
+    from PyObjCTools import AppHelper
+
+    from .cards import Cards
+
+    cards: list[Cards] = []  # created on the main thread, once the app runs
+
+    def show_card(a) -> None:  # main thread
+        try:
+            if not cards:
+                cards.append(Cards(open_dashboard))
+            cards[0].show((a.rule, a.scope), a.title, a.message, a.ts)
+        except Exception:
+            log.exception("Could not show the alert card; sending a notification instead")
+            notify.send(a.title, a.message)
+
+    def alert_sink(a) -> None:  # monitor thread
+        if mon.cfg.alerts.keep_on_screen:
+            AppHelper.callAfter(show_card, a)
+        else:
+            notify.send(a.title, a.message)
+
+    mon.alert_sink = alert_sink  # type: ignore[method-assign]
+
+    def shutdown(reason: str) -> None:
+        mon.stop_event.set()
+        worker.join(timeout=10)
+        mon.close()
+        log.info("SysStat daemon stopped (%s)", reason)
 
     class MenuDelegate(NSObject):
         """Fill the dropdown only when it is opened, instead of every tick."""
@@ -317,32 +420,32 @@ def run_menubar(to_file: bool) -> int:
                     ["open", "-t", str(paths.config_file())])),
                 None,
                 self.self_item,
+                rumps.MenuItem(f"SysStat {__version__}"),
                 rumps.MenuItem("Quit SysStat", callback=self.quit),
             ]
             self._delegate = MenuDelegate.alloc().init()  # keep a reference: NSMenu holds it weakly
             self.menu._menu.setDelegate_(self._delegate)
             self._alert_count = 0
             self._title = ""
+            # Only redraws the title from the worker's latest sample; no measuring on this thread.
             self.timer = rumps.Timer(self.on_tick, mon.cfg.sampling.live_interval)
             self.timer.start()
             self._set_tolerance()
 
         def _set_tolerance(self) -> None:
-            # Let macOS batch our wake-ups with other timers (saves energy; a sample may be ~1s late).
+            # Let macOS batch our wake-ups with other timers (saves energy; a redraw may be ~1s late).
             nstimer = getattr(self.timer, "_nstimer", None)
             if nstimer is not None:
                 nstimer.setTolerance_(min(1.0, self.timer.interval * 0.2))
 
         def on_tick(self, _timer) -> None:
-            try:
-                snap = mon.tick()
-            except Exception:  # keep the menu bar alive; log the cause
-                log.exception("Tick failed")
-                return
+            snap = mon.latest
             me.update()
             if self.timer.interval != mon.cfg.sampling.live_interval:
                 self.timer.interval = mon.cfg.sampling.live_interval
                 self._set_tolerance()
+            if snap is None:
+                return
             paused = mon.engine.paused(time.time())
             title = f"C {snap.cpu:.0f}% M {snap.mem_percent:.0f}%" + (" ⏸" if paused else "")
             if title != self._title:  # redrawing the status item costs more than comparing strings
@@ -366,7 +469,7 @@ def run_menubar(to_file: bool) -> int:
             if mon.alert_seq != self._alert_count:
                 self._alert_count = mon.alert_seq
                 self.alerts_menu.clear()
-                for ts, msg in mon.recent_alerts:
+                for ts, msg in mon.recent():
                     self.alerts_menu.add(rumps.MenuItem(f"{time.strftime('%H:%M', time.localtime(ts))}  {msg}"))
 
         def pause_hour(self, _):
@@ -382,17 +485,23 @@ def run_menubar(to_file: bool) -> int:
             log.info("Alerts resumed")
 
         def quit(self, _):
-            mon.close()
-            log.info("SysStat daemon stopped (quit from menu)")
+            shutdown("quit from menu")
             rumps.quit_application()
 
-    def on_term(*_):  # launchd stops the agent with SIGTERM
-        mon.close()
-        log.info("SysStat daemon stopped")
+    def on_term(*_):  # launchd and `sysstat stop` send SIGTERM
+        shutdown("SIGTERM")
         os._exit(0)
 
-    signal.signal(signal.SIGTERM, on_term)
-    log.info("SysStat daemon started")
+    # A plain Python signal handler would only run when the AppKit run loop next calls into Python
+    # (the next timer). MachSignals delivers the signal through the run loop itself, at once.
+    try:
+        from PyObjCTools import MachSignals
+
+        MachSignals.signal(signal.SIGTERM, on_term)
+    except ImportError:
+        signal.signal(signal.SIGTERM, on_term)
+    log.info("SysStat %s daemon started", __version__)
     app = App()
+    worker.start()
     app.run()
     return 0

@@ -9,7 +9,7 @@ from textual.widgets import DataTable
 
 from ..alerts import RULE_LABELS
 from ..store import Store
-from .common import fmt_ts
+from .common import fmt_ts, refill
 
 
 class AlertsView(Vertical):
@@ -40,7 +40,6 @@ class AlertsView(Vertical):
     def load(self) -> None:
         table = self.query_one(DataTable)
         rows = self.store.alerts(time.time() - 7 * 86400)
-        table.clear()
-        for r in rows:
-            table.add_row(fmt_ts(r["ts"]), RULE_LABELS.get(r["rule"], r["rule"]), r["scope"], r["message"])
+        refill(table, [(str(r["id"]), (fmt_ts(r["ts"]), RULE_LABELS.get(r["rule"], r["rule"]), r["scope"],
+                                       r["message"])) for r in rows])
         table.border_title = f"{len(rows)} alerts in the last 7 days"

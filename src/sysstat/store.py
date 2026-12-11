@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import time
 from dataclasses import dataclass
@@ -9,6 +10,9 @@ from pathlib import Path
 
 from . import paths
 from .collector import Snapshot
+
+log = logging.getLogger(__name__)
+SCHEMA_VERSION = 1  # PRAGMA user_version; bump with a migration in _migrate() when tables change
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS samples(
@@ -61,7 +65,12 @@ class Spike:
 
 
 class Store:
-    def __init__(self, path: Path | None = None, readonly: bool = False):
+    """owner=True: the daemon, the one process that records. Only it closes spikes left open by a
+    previous run (another writer, e.g. `sysstat cleanup`, must not end the daemon's live spikes) and,
+    with recover=True, moves a damaged database aside and starts a new one instead of failing."""
+
+    def __init__(self, path: Path | None = None, readonly: bool = False, owner: bool = False,
+                 recover: bool = False):
         self.path = path or paths.db_file()
         if readonly:
             if not self.path.exists():
@@ -70,13 +79,53 @@ class Store:
             self.db = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True, check_same_thread=False)
         else:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.db = sqlite3.connect(self.path, check_same_thread=False)
-            self.db.execute("PRAGMA journal_mode=WAL")
-            self.db.executescript(SCHEMA)
-            # A spike still open from a previous run cannot be closed by this process.
-            self.db.execute("UPDATE spikes SET end_ts=start_ts WHERE end_ts IS NULL")
-            self.db.commit()
+            try:
+                self._open_rw(check=recover)
+            except sqlite3.OperationalError:
+                raise  # locked, disk full, permissions: not damage, don't throw the history away
+            except sqlite3.DatabaseError as exc:
+                if not recover:
+                    raise
+                self._quarantine(exc)
+                self._open_rw(check=False)
+            if owner:
+                # Spikes still open from a previous run end at the last record before it stopped.
+                self.db.execute("""UPDATE spikes SET end_ts=MAX(start_ts, COALESCE(
+                                       (SELECT MAX(ts) FROM samples WHERE samples.ts>=spikes.start_ts), start_ts))
+                                   WHERE end_ts IS NULL""")
+                self.db.commit()
         self.db.row_factory = sqlite3.Row
+
+    def _open_rw(self, check: bool) -> None:
+        self.db = sqlite3.connect(self.path, check_same_thread=False)
+        try:
+            if check:
+                res = self.db.execute("PRAGMA quick_check").fetchone()[0]
+                if res != "ok":
+                    raise sqlite3.DatabaseError(f"integrity check failed: {res}")
+            self.db.execute("PRAGMA journal_mode=WAL")
+            self.db.execute("PRAGMA synchronous=NORMAL")  # safe with WAL; one fsync per checkpoint
+            self.db.executescript(SCHEMA)
+            self._migrate()
+            self.db.commit()
+        except BaseException:
+            self.db.close()
+            raise
+
+    def _migrate(self) -> None:
+        version = self.db.execute("PRAGMA user_version").fetchone()[0]
+        if version < SCHEMA_VERSION:
+            # 0 -> 1: tables as in SCHEMA (all created above with IF NOT EXISTS); nothing to convert.
+            self.db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+
+    def _quarantine(self, exc: Exception) -> None:
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        for suffix in ("", "-wal", "-shm"):
+            p = Path(str(self.path) + suffix)
+            if p.exists():
+                p.rename(Path(f"{self.path}.damaged-{stamp}{suffix}"))
+        log.error("History database %s is damaged (%s); moved it aside as %s.damaged-%s and started a "
+                  "new one", self.path, exc, self.path.name, stamp)
 
     def close(self) -> None:
         self.db.close()

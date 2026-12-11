@@ -12,7 +12,7 @@ from textual_plotext import PlotextPlot
 
 from ..alerts import RULE_LABELS
 from ..store import Spike, Store
-from .common import fmt_bytes, fmt_duration, fmt_ts
+from .common import fmt_bytes, fmt_duration, fmt_ts, refill
 
 RANGES = [("Last hour", 3600), ("Last 24 hours", 86400), ("Last 7 days", 7 * 86400)]
 MAX_POINTS = 400
@@ -38,14 +38,18 @@ class Chart(PlotextPlot):
 
 
 def _bucket_max(rows, n: int, cols: tuple[str, ...]) -> list[tuple]:
-    """(ts, *cols) with at most n points; each point is the max of its bucket so spikes stay visible."""
+    """(ts, *cols) with at most n points; each point is the max of its bucket so spikes stay visible.
+
+    A point's ts is that of the row with the bucket's highest first column (CPU), so looking up
+    "apps at this point" finds the apps of the peak that is drawn, not of a quiet row next to it."""
     if len(rows) <= n:
         return [(r["ts"], *(r[c] for c in cols)) for r in rows]
     size = len(rows) / n
     out = []
     for i in range(n):
         chunk = rows[int(i * size): int((i + 1) * size)] or rows[-1:]
-        out.append((chunk[-1]["ts"], *(max(r[c] for r in chunk) for c in cols)))
+        peak = max(chunk, key=lambda r: r[cols[0]])
+        out.append((peak["ts"], *(max(r[c] for r in chunk) for c in cols)))
     return out
 
 
@@ -84,6 +88,7 @@ class HistoryView(Vertical):
         self.range = RANGES[1][1]
         self.points: list[tuple[float, float, float]] = []
         self.cursor = -1
+        self.cursor_ts: float | None = None  # the moment under the cursor; None = follow the latest
         self.spike_list: list[Spike] = []
         self.rank_kind = "cpu"
 
@@ -127,7 +132,7 @@ class HistoryView(Vertical):
     def on_select_changed(self, event: Select.Changed) -> None:
         if event.select.id == "hist-range" and isinstance(event.value, int):
             self.range = event.value
-            self.cursor = -1
+            self.cursor, self.cursor_ts = -1, None
             self.load()
 
     def action_reload(self) -> None:
@@ -137,10 +142,13 @@ class HistoryView(Vertical):
     def load(self) -> None:
         since = time.time() - self.range
         rows = self.store.samples(since)
-        follow = self.cursor < 0 or self.cursor >= len(self.points) - 1
         self.points = _bucket_max(rows, MAX_POINTS, ("cpu", "mem_pct"))
-        if follow or self.cursor >= len(self.points):
+        # The cursor is a moment in time, not a position: new rows arriving must not move it.
+        if self.cursor_ts is None or not self.points or self.cursor_ts < self.points[0][0]:
+            self.cursor_ts = None
             self.cursor = len(self.points) - 1
+        else:
+            self.cursor = self._index_of(self.cursor_ts)
         self._status(rows)
         self._draw()
         self._load_spikes(since)
@@ -213,10 +221,15 @@ class HistoryView(Vertical):
         plt.title("CPU and memory (peak per point)")
         chart.refresh()
 
+    def _index_of(self, ts: float) -> int:
+        return min(range(len(self.points)), key=lambda i: abs(self.points[i][0] - ts))
+
     def move_cursor(self, step: int) -> None:
         if not self.points:
             return
         self.cursor = max(0, min(len(self.points) - 1, self.cursor + step))
+        at_end = self.cursor == len(self.points) - 1 and step >= 0
+        self.cursor_ts = None if at_end else self.points[self.cursor][0]
         self._draw()
         ts, cpu, mem = self.points[self.cursor]
         apps = [dict(r) for r in self.store.apps_at(ts)]
@@ -230,14 +243,15 @@ class HistoryView(Vertical):
     def _load_spikes(self, since: float) -> None:
         table = self.query_one("#spikes", DataTable)
         self.spike_list = self.store.spikes(since)
-        table.clear()
         now = time.time()
+        rows = []
         for sp in self.spike_list:
             end = sp.end_ts if sp.end_ts is not None else now
             dur = fmt_duration(end - sp.start_ts) + ("" if sp.end_ts is not None else " (ongoing)")
             names = ", ".join(a["app"] for a in sp.top_apps[:3])
-            table.add_row(fmt_ts(sp.start_ts), dur, RULE_LABELS.get(sp.rule, sp.rule), sp.scope,
-                          self._fmt_value(sp.rule, sp.peak), names, key=str(sp.id))
+            rows.append((str(sp.id), (fmt_ts(sp.start_ts), dur, RULE_LABELS.get(sp.rule, sp.rule), sp.scope,
+                                      self._fmt_value(sp.rule, sp.peak), names)))
+        refill(table, rows)
         table.border_title = f"{len(self.spike_list)} spikes (Enter on an app spike: that app's history)"
 
     @staticmethod
@@ -250,10 +264,9 @@ class HistoryView(Vertical):
 
     def _load_ranking(self, since: float, kind: str, table_id: str) -> None:
         table = self.query_one(table_id, DataTable)
-        table.clear()
-        for r in self.store.app_ranking(since, kind):
-            table.add_row(r["app"], f"{r['peak_cpu']:.0f}", f"{r['avg_cpu']:.1f}", fmt_bytes(r["peak_rss"]),
-                          fmt_bytes(r["avg_rss"]), str(r["ticks"]), key=r["app"])
+        refill(table, [(r["app"], (r["app"], f"{r['peak_cpu']:.0f}", f"{r['avg_cpu']:.1f}", fmt_bytes(r["peak_rss"]),
+                                   fmt_bytes(r["avg_rss"]), str(r["ticks"])))
+                       for r in self.store.app_ranking(since, kind)])
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         """Enter on an app (ranking tables, or a spike about one app) opens that app's history."""
@@ -268,8 +281,11 @@ class HistoryView(Vertical):
                 self.app.open_app_history(sp.scope, self.range)
 
     def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
-        # Ignore the automatic highlight when the table is refilled; react only to the user.
-        if event.data_table.id == "spikes" and event.row_key is not None and event.data_table.has_focus:
+        # React only to the user: ignore highlights from a refill (the table isn't focused then, or the
+        # event is stale because the selection was restored to another row since it was posted).
+        table = event.data_table
+        if (table.id == "spikes" and event.row_key is not None and table.has_focus
+                and event.cursor_row == table.cursor_row):
             sp = next((s for s in self.spike_list if str(s.id) == event.row_key.value), None)
             if sp is None:
                 return
@@ -283,5 +299,6 @@ class HistoryView(Vertical):
     def _cursor_to(self, ts: float) -> None:
         if not self.points:
             return
-        self.cursor = min(range(len(self.points)), key=lambda i: abs(self.points[i][0] - ts))
+        self.cursor = self._index_of(ts)
+        self.cursor_ts = self.points[self.cursor][0]
         self._draw()

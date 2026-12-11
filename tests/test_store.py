@@ -1,3 +1,5 @@
+import sqlite3
+
 from helpers import snap
 
 from sysstat.store import Store
@@ -35,10 +37,31 @@ def test_reopen_closes_dangling_spike_and_readonly(tmp_path):
     p = tmp_path / "h.db"
     st = Store(p)
     st.open_spike("cpu", "system", 100.0, 90.0, [])
+    st.add_snapshot(snap(130.0), top_n=5)
+    st.add_snapshot(snap(160.0), top_n=5)
     st.close()
-    Store(p).close()
-    ro = Store(p, readonly=True)
-    assert ro.spikes(0)[0].end_ts == 100.0
+    Store(p).close()  # another writer (e.g. `sysstat cleanup`) leaves the daemon's spikes alone
+    assert Store(p, readonly=True).spikes(0)[0].end_ts is None
+    Store(p, owner=True).close()  # the daemon restarting: ends it at the last record
+    assert Store(p, readonly=True).spikes(0)[0].end_ts == 160.0
+
+
+def test_damaged_database_is_moved_aside(tmp_path):
+    import pytest
+
+    p = tmp_path / "h.db"
+    p.write_bytes(b"not a database" * 1000)
+    with pytest.raises(sqlite3.DatabaseError):
+        Store(p)  # only the daemon recovers
+    st = Store(p, owner=True, recover=True)
+    st.add_snapshot(snap(1.0), top_n=5)
+    assert len(st.samples(0)) == 1
+    assert [q.name for q in tmp_path.glob("h.db.damaged-*")]
+
+
+def test_schema_version_is_set(tmp_path):
+    st = Store(tmp_path / "h.db")
+    assert st.db.execute("PRAGMA user_version").fetchone()[0] >= 1
 
 
 def test_self_samples_summary_and_prune(tmp_path):

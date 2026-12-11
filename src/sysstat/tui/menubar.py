@@ -8,7 +8,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Button, Label, Static, Switch
 
-from .. import control
+from .. import __version__, control
 from ..selfusage import ProcUsage
 from ..store import Store
 from .common import fmt_ts
@@ -88,7 +88,10 @@ class MenuBarView(VerticalScroll):
         if st.running:
             since = f", since {fmt_ts(st.started)}" if st.started else ""
             how = "started at login" if st.managed_by_launchd else "started manually"
-            state = f"[green]● Running[/] (process {st.pid}{since}, {how})"
+            state = f"[green]● Running[/] (process {st.pid}{since}, {how}, version {st.version or 'before 0.2.0'})"
+            if st.version != __version__:
+                state += (f"\n  [yellow]This dashboard is version {__version__}: Stop, then Start, to run the "
+                          "same version.[/]")
         else:
             state = "[red]○ Not running[/]: no menu bar item, no alerts, no history being recorded"
         login = "[green]on[/]" if st.login_enabled else "[yellow]off[/]"

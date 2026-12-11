@@ -1,6 +1,6 @@
 [project]
 name = "sysstat"
-version = "0.1.0"
+version = "0.2.0"
 description = "macOS system monitor: menu bar, threshold alerts, 7-day per-app history, Textual dashboard"
 requires-python = ">=3.11"
 dependencies = [

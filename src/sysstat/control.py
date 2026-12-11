@@ -22,6 +22,7 @@ class Status:
     started: float | None  # epoch seconds, if known
     login_enabled: bool  # LaunchAgent plist installed
     managed_by_launchd: bool  # the running process was started by launchd
+    version: str | None = None  # the running daemon's version, if known
 
 
 def _launchctl(*args: str) -> subprocess.CompletedProcess:
@@ -90,7 +91,15 @@ def status() -> Status:
         started=_process_start(pid) if pid else None,
         login_enabled=login,
         managed_by_launchd=bool(pid and login and _launchd_pid() == pid),
+        version=_running_version() if pid else None,
     )
+
+
+def _running_version() -> str | None:
+    try:
+        return (paths.data_dir() / "daemon.version").read_text().strip() or None
+    except OSError:
+        return None  # started by a version before 0.2.0
 
 
 def _spawn_detached() -> None:
@@ -148,6 +157,8 @@ def _write_plist() -> None:
         "RunAtLoad": True,
         # Restart after a crash, but not after "Quit SysStat" or Stop (clean exit).
         "KeepAlive": {"SuccessfulExit": False},
+        # If it keeps failing at start-up, retry every 30 s instead of launchd's default 10 s.
+        "ThrottleInterval": 30,
         "LimitLoadToSessionType": "Aqua",
         # Standard (not Interactive) lets macOS throttle us under load; the daemon also lowers its own QoS.
         "ProcessType": "Standard",
