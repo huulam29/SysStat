@@ -2,8 +2,8 @@ class Sysstat < Formula
   desc "System monitor for macOS: menu bar, threshold alerts, 7-day per-app history"
   homepage "https://github.com/huulam29/SysStat"
   # Updated by scripts/release.sh for each tagged version.
-  url "https://github.com/huulam29/SysStat/archive/refs/tags/v0.1.0.tar.gz"
-  sha256 "RELEASE_SHA256"
+  url "https://github.com/huulam29/SysStat/archive/refs/tags/v0.2.0.tar.gz"
+  sha256 "30d74fb5cbf7f75471d9fd91e1adf55e2077bf6ef0065185dde2e6b19f132491"
 
   depends_on "uv" => :build
   depends_on :macos
