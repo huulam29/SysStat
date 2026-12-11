@@ -1,0 +1,27 @@
+# Dependabot: security fixes and routine updates as pull requests.
+# Security alerts/updates also need "Dependabot alerts" and "Dependabot security updates"
+# turned on in the repository's Settings -> Advanced Security.
+version: 2
+updates:
+  # Python packages in pyproject.toml / uv.lock
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      python-minor-and-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "deps"
+
+  # Actions used in .github/workflows
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci"

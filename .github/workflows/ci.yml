@@ -45,6 +45,21 @@ jobs:
           shellcheck --version | head -2
           shellcheck "${files[@]}"
 
+  audit:
+    name: Dependency vulnerabilities
+    # Checks every locked package (runtime and dev) against the PyPA advisory database.
+    # Nothing is installed: the export is fully pinned and hashed, so this runs fine on Linux
+    # even though some packages (rumps, PyObjC) are macOS-only.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Export locked requirements
+        run: uv export --frozen --format requirements-txt --no-emit-project -o "$RUNNER_TEMP/requirements.txt"
+      - name: pip-audit
+        run: uvx pip-audit@2.10.1 -r "$RUNNER_TEMP/requirements.txt" --disable-pip --progress-spinner off
+
   formula:
     name: Homebrew formula
     # Installs the formula for real, built from this checkout (packed as the release archive would be).
