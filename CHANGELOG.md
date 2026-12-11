@@ -11,6 +11,8 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-11
+
 ### Added
 
 - Kill an app from the dashboard: press `k` ("Kill-it") on an app in the Live tab, or use the
@@ -120,6 +122,7 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
 - CI: tests and lint on macOS, shell script checks, dependency vulnerability audit, and a full
   Homebrew install check; Dependabot updates.
 
-[Unreleased]: https://github.com/huulam29/SysStat/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/huulam29/SysStat/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/huulam29/SysStat/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/huulam29/SysStat/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/huulam29/SysStat/releases/tag/v0.1.0
