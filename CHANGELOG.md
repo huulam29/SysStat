@@ -13,6 +13,14 @@ CI tags the version and publishes its GitHub release with the section as notes.
 
 ### Added
 
+- Kill an app from the dashboard: press `k` ("Kill-it") on an app in the Live tab, or use the
+  **Kill-it** button (or `k`) on the app's history screen, which Enter opens.
+  SysStat confirms first (Cancel is the default), asks the app to quit as ⌘Q does, and offers
+  Force Quit only if it is still running 5 seconds later. It never quits anything on its own.
+- Apps that can't be quit are refused with the reason: the desktop and session (loginwindow,
+  WindowServer, Dock, Finder, menu bar), SysStat itself, the terminal running the dashboard, and
+  other users' (system) processes.
+- Each Quit and Force Quit is saved in the history and listed in the Alerts tab ("You: quit").
 - Live tab: the column the app table is sorted by is marked with ▼ in its header ("CPU % ▼" or
   "Memory ▼"); `s` switches it.
 

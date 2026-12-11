@@ -302,6 +302,115 @@ async def test_versions_are_shown_and_a_stale_menu_bar_app_is_flagged(tmp_path, 
         assert "Stop, then Start" not in str(app.query_one("#mb-status").render())
 
 
+async def _until(pilot, cond, timeout: float = 15.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not cond():
+        screen = pilot.app.screen
+        assert time.monotonic() < deadline, (
+            f"timed out on {screen!r}, stage={getattr(screen, 'stage', None)!r}")
+        await pilot.pause(0.05)
+
+
+async def _press(pilot, selector: str) -> None:
+    """Press a dialog button directly: a click by position can land before a relabelled button is
+    laid out again."""
+    await pilot.pause()
+    pilot.app.screen.query_one(selector).press()
+    await pilot.pause()
+
+
+async def test_quit_dialog_confirms_then_quits_and_records(tmp_path, sleeper):
+    from sysstat.tui.quit_dialog import QuitDialog
+
+    proc = sleeper()
+    store = seeded_store(tmp_path)
+    app = SysStatApp(store=store)
+    async with app.run_test(size=(160, 50)) as pilot:
+        # Escape (and Cancel, which has the focus) leave it running.
+        app.open_quit_dialog(sleeper.name, "CPU 0.0%")
+        await _until(pilot, lambda: isinstance(app.screen, QuitDialog) and app.screen.stage == "confirm")
+        assert app.focused.id == "cancel"
+        text = str(app.screen.query_one("#quit-text").render())
+        assert str(proc.pid) in text and "SIGTERM" in text
+        await pilot.press("escape")
+        await _until(pilot, lambda: not isinstance(app.screen, QuitDialog))
+        assert proc.poll() is None
+
+        app.open_quit_dialog(sleeper.name)
+        await _until(pilot, lambda: isinstance(app.screen, QuitDialog) and app.screen.stage == "confirm")
+        await _press(pilot, "#go")
+        await _until(pilot, lambda: not isinstance(app.screen, QuitDialog))
+        assert proc.wait(5) == -15
+        rows = store.process_actions(0)
+        assert [(r["app"], r["action"]) for r in rows] == [(sleeper.name, "quit")]
+        assert rows[0]["result"].endswith("ended")
+
+        await pilot.press("3")
+        await pilot.pause()
+        table = app.query_one("#alerts-table")
+        assert any(table.get_row_at(i)[1] == "You: quit" for i in range(table.row_count))
+        assert "1 quit by you" in table.border_title
+
+
+async def test_quit_dialog_offers_force_quit(tmp_path, sleeper, monkeypatch):
+    from sysstat.tui import quit_dialog
+
+    monkeypatch.setattr(quit_dialog, "GRACE", 0.5)
+    proc = sleeper(ignore_term=True)
+    store = seeded_store(tmp_path)
+    app = SysStatApp(store=store)
+    async with app.run_test(size=(160, 50)) as pilot:
+        app.open_quit_dialog(sleeper.name)
+        await _until(pilot, lambda: isinstance(app.screen, quit_dialog.QuitDialog) and app.screen.stage == "confirm")
+        await _press(pilot, "#go")
+        await _until(pilot, lambda: getattr(app.screen, "stage", None) == "force")
+        assert app.focused.id == "cancel" and proc.poll() is None
+        assert "Unsaved work will be lost" in str(app.screen.query_one("#quit-text").render())
+        await _press(pilot, "#go")
+        await _until(pilot, lambda: not isinstance(app.screen, quit_dialog.QuitDialog))
+        assert proc.wait(5) == -9
+        assert [r["action"] for r in store.process_actions(0)] == ["force quit", "quit"]
+
+
+async def test_quit_dialog_refuses_protected_apps(tmp_path):
+    from sysstat.tui.quit_dialog import QuitDialog
+
+    app = SysStatApp(store=seeded_store(tmp_path))
+    async with app.run_test(size=(160, 50)) as pilot:
+        app.open_quit_dialog("loginwindow")
+        await _until(pilot, lambda: isinstance(app.screen, QuitDialog) and app.screen.stage == "done")
+        assert "logs you out" in str(app.screen.query_one("#quit-text").render())
+        assert not app.screen.query_one("#go").display
+        await pilot.press("enter")  # Close has the focus
+        await _until(pilot, lambda: not isinstance(app.screen, QuitDialog))
+
+
+async def test_app_history_screen_has_a_kill_button(tmp_path, sleeper):
+    from sysstat.tui.app_history import AppHistoryScreen
+    from sysstat.tui.live import LiveView
+    from sysstat.tui.quit_dialog import QuitDialog
+
+    assert any(b.description == "Kill-it" for b in LiveView.BINDINGS)
+    proc = sleeper()
+    app = SysStatApp(store=seeded_store(tmp_path))
+    async with app.run_test(size=(160, 50)) as pilot:
+        app.open_app_history(sleeper.name)
+        await _until(pilot, lambda: isinstance(app.screen, AppHistoryScreen) and app.screen.query("#ah-kill"))
+        await pilot.pause()
+        button = app.screen.query_one("#ah-kill")
+        assert str(button.label) == "Kill-it" and not button.can_focus
+        await pilot.click("#ah-kill")
+        await _until(pilot, lambda: isinstance(app.screen, QuitDialog) and app.screen.stage == "confirm")
+        assert app.screen.app_name == sleeper.name and app.focused.id == "cancel"
+        await pilot.press("escape")
+        await _until(pilot, lambda: isinstance(app.screen, AppHistoryScreen))
+        await pilot.press("k")  # the key does the same
+        await _until(pilot, lambda: isinstance(app.screen, QuitDialog))
+        await pilot.press("escape")
+        await pilot.pause()
+        assert proc.poll() is None  # nothing was killed
+
+
 async def test_live_table_marks_the_sort_column(tmp_path):
     from sysstat.tui.live import LiveView
 

@@ -57,6 +57,12 @@ class SysStatApp(App):
 
         self.push_screen(AppHistoryScreen(self.store, app_name, range_sec))
 
+    def open_quit_dialog(self, app_name: str, usage: str | None = None) -> None:
+        """Confirm, then quit (and if needed force quit) an app. See proccontrol for the rules."""
+        from .quit_dialog import QuitDialog
+
+        self.push_screen(QuitDialog(app_name, usage))
+
     def action_tab(self, tab: str) -> None:
         while len(self.screen_stack) > 1:  # e.g. an app's history screen is open: go back first
             self.pop_screen()
