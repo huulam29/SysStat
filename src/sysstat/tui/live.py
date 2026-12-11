@@ -19,7 +19,7 @@ ROWS = 60
 
 
 class LiveView(Vertical):
-    BINDINGS = [Binding("s", "toggle_sort", "Sort CPU/Mem"), Binding("k", "quit_app", "Quit app")]
+    BINDINGS = [Binding("s", "toggle_sort", "Sort CPU/Mem"), Binding("k", "kill_app", "Kill app")]
 
     DEFAULT_CSS = """
     LiveView { padding: 0 1; }
@@ -94,7 +94,7 @@ class LiveView(Vertical):
             lines.append(f"[b]{d.label[:16]:16}[/] {bar(d.percent_used, 20)} {fmt_bytes(d.free)} free ({d.percent_free:.0f}%)")
         self._set("#live-disks", "\n".join(lines) or "No disks found")
 
-    def action_quit_app(self) -> None:
+    def action_kill_app(self) -> None:
         table = self.query_one("#live-apps", DataTable)
         if 0 <= table.cursor_row < len(self._shown):
             name, cpu, mem, procs = self._shown[table.cursor_row]
@@ -139,6 +139,6 @@ class LiveView(Vertical):
             if idx is not None:
                 table.move_cursor(row=idx, animate=False)
         title = (f"Apps by {'CPU' if self.sort_by == 'cpu' else 'memory'} "
-                 "(s: sort by CPU/memory, Enter: history of the selected app, k: quit it)")
+                 "(s: sort by CPU/memory, Enter: history of the selected app, k: kill it)")
         if table.border_title != title:
             table.border_title = title

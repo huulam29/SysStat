@@ -300,7 +300,8 @@ close it and switch tab.
 
 ### 6.1 Quitting apps
 
-`k` on an app (Live table, app history screen) opens a dialog. Decisions (asked and discussed):
+**Kill app** (`k` on the Live table; `k` or the **Kill app** button on the app history screen that
+Enter opens) opens a dialog. The button takes no keyboard focus, so a stray Enter cannot open it. Decisions (asked and discussed):
 - **Only on request, never automatic.** Killing on a threshold was rejected: high usage is often wanted
   work (builds, exports, indexing), and ending it loses data. SysStat observes; you decide.
 - **Confirm first, Cancel focused.** The dialog lists the processes it would end (pid and command).
