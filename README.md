@@ -8,12 +8,32 @@ How it is built, and why: see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Install
 
+### With Homebrew
+
+```bash
+brew tap huulam29/sysstat https://github.com/huulam29/SysStat
+brew install sysstat
+```
+
+Then run `sysstat`, and start the menu bar app from its **Menu bar** tab (or `sysstat start`;
+`sysstat install-agent` to start it at login). Homebrew does not start it for you.
+
+- Upgrade: `brew update && brew upgrade sysstat`, then `sysstat stop && sysstat start`.
+- Uninstall: `sysstat stop && sysstat uninstall-agent`, then `brew uninstall sysstat`.
+  Settings and history stay in `~/.config/sysstat` and `~/Library/Application Support/sysstat`.
+
+Homebrew builds the formula from source, so it needs current Command Line Tools
+(Software Update, or `xcode-select --install`).
+
+### From a git checkout
+
 ```bash
 ./install.sh            # venv via uv, `sysstat` in ~/.local/bin, menu bar agent at login
 ./install.sh --no-agent # skip the agent
 ```
 
-Requires macOS and [uv](https://docs.astral.sh/uv/) (`brew install uv`).
+Requires macOS and [uv](https://docs.astral.sh/uv/) (`brew install uv`). Use one method or the other,
+not both: each puts its own `sysstat` on your PATH.
 
 ## Use
 
@@ -100,3 +120,22 @@ warning in `~/Library/Logs/sysstat/sysstat.log`.
 ```bash
 uv run pytest
 ```
+
+### Changelog
+
+Record each change in [CHANGELOG.md](CHANGELOG.md) under **Unreleased** (Added, Changed, Fixed, ...)
+in the same pull request as the change.
+
+### Releasing a version (Homebrew)
+
+On a clean, up-to-date `main`, with this release's changes listed under Unreleased:
+
+```bash
+scripts/release.sh 0.2.0
+```
+
+It moves the Unreleased entries into a dated `0.2.0` section of the changelog, sets the version,
+runs the tests, tags `v0.2.0` with those entries as its notes, pushes, downloads GitHub's archive for the tag,
+writes its URL and sha256 into `Formula/sysstat.rb`, and pushes that. If the archive download fails
+(for example while the repository is private), the tag stays pushed; rerun the last part with
+`scripts/release.sh --formula-only 0.2.0`.
