@@ -1,6 +1,6 @@
 [project]
 name = "spike-log"
-version = "0.3.0"
+version = "0.3.1"
 description = "macOS system monitor: menu bar, threshold alerts, 7-day per-app history, Textual dashboard"
 requires-python = ">=3.11"
 dependencies = [
