@@ -10,6 +10,11 @@ uses it as the tag's release notes, and starts a new empty Unreleased section.
 
 ## [Unreleased]
 
+### Added
+
+- Live tab: the column the app table is sorted by is marked with ▼ in its header ("CPU % ▼" or
+  "Memory ▼"); `s` switches it.
+
 ## [0.2.0] - 2026-12-11
 
 ### Added
