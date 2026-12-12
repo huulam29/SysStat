@@ -91,6 +91,20 @@ async def test_menubar_tab(tmp_path, monkeypatch):
         assert "Started" in str(app.query_one("#mb-msg").render())
 
 
+async def test_menubar_tab_shows_the_last_self_stop(tmp_path, monkeypatch):
+    from spike_log import control, guard
+    from spike_log.tui import menubar
+
+    guard.record_trip(guard.Trip("memory", "it used 250 MB of memory (limit 200 MB)"))
+    monkeypatch.setattr(menubar.control, "status", lambda: control.Status(False, None, None, False, False))
+    app = SpikeLogApp(store=seeded_store(tmp_path))
+    async with app.run_test(size=(150, 50)) as pilot:
+        await pilot.press("5")
+        await pilot.pause()
+        usage = str(app.query_one("#mb-usage").render())
+        assert "Stopped itself" in usage and "250 MB" in usage
+
+
 async def test_enter_opens_app_history(tmp_path):
     from spike_log.tui.app_history import AppHistoryScreen
 

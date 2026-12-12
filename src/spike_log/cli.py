@@ -6,7 +6,7 @@ import sys
 import time
 
 from . import config as config_mod
-from . import control, paths
+from . import control, guard, paths
 
 
 def _run(result: tuple[bool, str]) -> int:
@@ -27,6 +27,9 @@ def status() -> int:
     else:
         print("Menu bar app: stopped (start it with `spike-log start` or from the dashboard's Menu bar tab)")
     print(f"Start at login: {'on' if st.login_enabled else 'off'}")
+    trip = guard.last_trip_line()
+    if trip:
+        print(trip)
     print(f"Config:   {paths.config_file()}")
     print(f"History:  {paths.db_file()}")
     print(f"Logs:     {paths.log_dir()}")

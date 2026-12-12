@@ -375,3 +375,39 @@ address, so existing clones and taps keep working. An install still on the old n
 hand: stop it, remove its login item, and move its three folders to the `spike-log` names.
 `scripts/setup-release-bot.sh` replaces any key whose title ends in "release bot (CI)", which covers the
 key created under the old name.
+
+### D-047: spike-log guards itself
+P1 is enforced at run time as well as measured: `guard.py` watches spike-log's own CPU, memory and threads
+and acts before it can weigh on the Mac. Found by an audit that measured the running app (flat at ~46 MB
+and ~0.45% CPU over hours) and stressed each part:
+- **Slow down first.** Own CPU above 5% of one core over a minute (normal: ~0.5%) doubles the interval
+  between samples, up to 8×; ten calm minutes below 2.5% halve it again. Sampling less often is the only
+  lever that cuts every per-tick cost at once (process scan, `ps`, database) without losing coverage of
+  any process.
+- **Then stop.** Still above the limit at 8× slower, a memory footprint above 200 MB (normal: ~46 MB),
+  or a thread that has not responded for 5 minutes (or 3 of its intervals, if longer) stops the process.
+  Memory is not slowed down first: a footprint that grew that far is a leak, and only a new process
+  gives the memory back.
+- **Start again, but not in a loop.** After a stop the process starts again: through launchd (a non-zero
+  exit, D-022) or, when started by hand, by launching a new copy. A third stop within an hour leaves it
+  stopped with a clean exit, so launchd does not restart it, and a notification says so. Stops are kept
+  in `guard.json` (the last 20), shown by `spike-log status` and the dashboard's Menu bar tab for a week.
+- **Stalls.** A watchdog thread checks every 15 s that the monitor thread finished a tick and that the main
+  thread answered a ping. Before stopping for a stall it writes every thread's stack to
+  `stall-threads.txt` in the log folder, the one clue to where it hung. The clock is `time.monotonic`,
+  which stops while the Mac sleeps, so waking up is not a stall.
+- **Autorelease pool per tick.** The free-space lookup (D-006) calls Foundation on the monitor thread,
+  which had no autorelease pool, so every call left its objects behind: 0.9 KB a call, 1.3 MB a day, with
+  no end (measured: +2.6 MB over 3,000 calls, 0 with a pool). Each tick now runs inside one.
+- **Alert bursts.** At most 5 alerts are shown a minute; more are stored and listed as usual (P3) and shown
+  as one "More alerts" card or notification once the minute has passed. Every alert used to start its own
+  `osascript` or card, so a burst (many apps over a limit at once, or a cooldown of 0: 420 alerts in one
+  tick in the stress test) made spike-log a spike of its own.
+- **Slow ticks don't spin.** The loop waits at least half the interval after a tick; before, a tick slower
+  than the interval was followed by a 0.5 s wait, i.e. sampling almost without pause.
+- **A stuck worker is not closed under its feet.** If the monitor thread does not stop within 10 s at quit,
+  the database is left as it is (SQLite's WAL keeps it consistent) instead of being closed while in use.
+
+The limits are fixed, not settings: they sit about 10× above normal use, so they only catch faults, and a
+user should not have to tune them. The dashboard is not guarded: it runs only while someone looks at it,
+and quitting it is one key.

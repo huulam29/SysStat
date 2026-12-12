@@ -17,6 +17,7 @@ spike-log answers the question afterwards: *what was my Mac doing just then?*
 - Quit a runaway app from the dashboard, only after you confirm
 - System processes included, not just your own
 - Data stays on your Mac: no network, no telemetry
+- Guards itself: slows down, then stops, if it ever goes over 5% CPU or 200 MB
 
 ## Evidence
 

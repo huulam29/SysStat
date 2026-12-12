@@ -1,5 +1,7 @@
 import time
 
+import pytest
+
 from spike_log.daemon import Monitor
 
 
@@ -150,3 +152,155 @@ def test_running_version_is_reported():
     finally:
         fh.close()
     assert control.status().version is None
+
+
+def _snap(ts: float):
+    from spike_log.collector import Snapshot
+
+    return Snapshot(ts=ts, cpu=0.0, mem_percent=0.0, mem_total=1, mem_used=0, swap_used=0, pressure=1)
+
+
+def test_alert_burst_shows_a_few_then_one_summary():
+    from spike_log.alerts import Alert, Result
+    from spike_log.daemon import ALERTS_PER_MINUTE
+
+    m = Monitor()
+    shown = []
+    m.alert_sink = shown.append
+    burst = [Alert(1000.0, "app_cpu", f"app{i}", 99.0, 80.0, f"app{i} is busy", "msg") for i in range(12)]
+    m._handle(Result(alerts=burst), _snap(1000.0))
+    assert len(shown) == ALERTS_PER_MINUTE
+    assert len(m.store.alerts(0)) == 12, "every alert is stored"
+    m._handle(Result(), _snap(1030.0))
+    assert len(shown) == ALERTS_PER_MINUTE, "nothing more within the minute"
+    m._handle(Result(), _snap(1061.0))
+    assert shown[-1].title == "More alerts" and shown[-1].message.startswith("7 more alerts")
+    m._handle(Result(), _snap(1200.0))
+    assert len(shown) == ALERTS_PER_MINUTE + 1, "the summary is shown once"
+    m.close()
+
+
+def test_run_loop_ticks_inside_an_autorelease_pool(monkeypatch):
+    import contextlib
+
+    m = Monitor()
+    inside = []
+    depth = [0]
+
+    @contextlib.contextmanager
+    def pool():
+        depth[0] += 1
+        yield
+        depth[0] -= 1
+
+    def tick():
+        inside.append(depth[0])
+        m.stop_event.set()
+
+    m._pool = pool
+    monkeypatch.setattr(m, "tick", tick)
+    m.run()
+    assert inside == [1], "objects Cocoa autoreleases on the monitor thread are freed every tick (D-047)"
+    m.close()
+
+
+def test_slow_ticks_still_wait_half_the_interval(monkeypatch):
+    m = Monitor()
+    m.cfg.sampling.live_interval = 4
+    waits = []
+    monkeypatch.setattr(m, "tick", lambda: None)
+    clock = iter(range(0, 1000, 10))
+    monkeypatch.setattr(time, "monotonic", lambda: float(next(clock)))
+
+    def wait(seconds):
+        waits.append(seconds)
+        return len(waits) >= 2
+
+    monkeypatch.setattr(m.stop_event, "wait", wait)
+    monkeypatch.setattr(m.stop_event, "is_set", lambda: len(waits) >= 2)
+    monkeypatch.setattr(m, "check_self", lambda: None)
+    m.run()
+    assert waits and min(waits) >= 2, "a tick slower than the interval must not make the loop spin"
+    m.close()
+
+
+def test_slowdown_stretches_the_interval():
+    m = Monitor()
+    m.cfg.sampling.live_interval = 5
+    m.guard.slowdown = 4
+    assert m.interval == 20
+    m.close()
+
+
+def test_a_trip_ends_the_run_loop(monkeypatch):
+    from spike_log.guard import Trip
+
+    m = Monitor()
+    trips = []
+    monkeypatch.setattr(m, "tick", lambda: None)
+    monkeypatch.setattr(m.guard, "check", lambda *a, **k: Trip("memory", "too much"))
+    monkeypatch.setattr(m, "on_trip", trips.append)
+    m.run()
+    assert [t.reason for t in trips] == ["memory"]
+    m.close()
+
+
+class _ExitedError(Exception):
+    pass
+
+
+@pytest.fixture
+def trip_env(monkeypatch):
+    from spike_log import daemon
+
+    spawned, notes = [], []
+
+    def fake_exit(code):
+        raise _ExitedError(code)
+
+    monkeypatch.setattr(daemon, "_exit", fake_exit)
+    monkeypatch.setattr(daemon.control, "spawn_detached", lambda: spawned.append(1))
+    monkeypatch.setattr(daemon.notify, "send", lambda title, msg: notes.append(msg))
+    monkeypatch.delenv("XPC_SERVICE_NAME", raising=False)
+    return spawned, notes
+
+
+def _trip(m, relaunch=True):
+    from spike_log import daemon
+    from spike_log.guard import Trip
+
+    with pytest.raises(_ExitedError) as exc:
+        daemon.handle_trip(Trip("memory", "it used 250 MB of memory (limit 200 MB)"), m, close=True,
+                           relaunch=relaunch)
+    return exc.value.args[0]
+
+
+def test_trip_restarts_through_launchd(trip_env, monkeypatch):
+    from spike_log import daemon, paths
+
+    spawned, notes = trip_env
+    monkeypatch.setenv("XPC_SERVICE_NAME", paths.AGENT_LABEL)
+    assert _trip(Monitor()) == daemon.EXIT_RESTART
+    assert not spawned and notes[0].startswith("It used 250 MB") and "starts again" in notes[0]
+
+
+def test_trip_restarts_a_manually_started_copy(trip_env):
+    spawned, _ = trip_env
+    assert _trip(Monitor()) == 0
+    assert spawned == [1]
+
+
+def test_third_trip_in_an_hour_stays_stopped(trip_env, monkeypatch):
+    from spike_log import paths
+
+    _, notes = trip_env
+    monkeypatch.setenv("XPC_SERVICE_NAME", paths.AGENT_LABEL)
+    codes = [_trip(Monitor()) for _ in range(3)]
+    assert codes[-1] == 0, "a clean exit, so launchd does not start it again (D-022)"
+    assert "spike-log start" in notes[-1]
+
+
+def test_headless_trip_exits_with_an_error(trip_env):
+    spawned, _ = trip_env
+    assert _trip(Monitor(), relaunch=False) == 1
+    assert not spawned

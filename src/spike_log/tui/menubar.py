@@ -8,7 +8,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Button, Label, Static, Switch
 
-from .. import __version__, control
+from .. import __version__, control, guard
 from ..selfusage import ProcUsage
 from ..store import Store
 from .common import fmt_ts
@@ -140,6 +140,9 @@ class MenuBarView(VerticalScroll):
                 f"({fmt_ts(ws.peak_cpu_ts)}), peak memory {ws.peak_rss / 1024**2:.0f} MB "
                 f"— details in History › spike-log itself" if ws.rows else
                 "Last 7 days:   no records yet (the menu bar app writes one every history interval)")
+            trip = guard.last_trip_line()
+            if trip:
+                self._week += f"\n[yellow]{trip}[/] (details in the log)"
         self.query_one("#mb-usage", Static).update(
             f"{daemon}\n{self._week}\n"
             f"This dashboard: {mine_s} CPU, {self._me.rss / 1024**2:.0f} MB memory (only while it is open)\n"

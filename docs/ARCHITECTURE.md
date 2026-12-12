@@ -122,6 +122,7 @@ src/spike_log/
   cards.py              alert cards that stay on screen until dismissed
   store.py              SQLite schema, writes, queries, prune, cleanup
   daemon.py             Monitor (everything but UI), menu bar app, headless loop, priority, signals
+  guard.py              limits on spike-log itself: slow down, stop, watchdog, stop history
   control.py            start / stop / status of the menu bar app, start-at-login on/off
   selfusage.py          CPU/memory of one process over a sliding window
   proccontrol.py        Quit / Force Quit an app on request: process lookup, protections, signals
@@ -474,6 +475,20 @@ How:
 - **Dashboard:** each tab refreshes only while visible; the Live table updates cells in place instead
   of rebuilding (rebuilding forced a full layout each time); static text is re-rendered only when changed.
 
+**Guarding it at run time** (D-047): the numbers above are also enforced while it runs.
+
+| Over the limit | What spike-log does |
+|---|---|
+| Own CPU > 5% of one core over a minute | Samples 2×, then 4×, then 8× less often; back to normal after 10 calm minutes |
+| Still > 5% at 8× less often | Stops itself |
+| Memory footprint > 200 MB | Stops itself |
+| Monitor or main thread silent for 5 min | Saves every thread's stack, stops itself |
+| More than 5 alerts in a minute | Stores them all, shows the rest as one "More alerts" |
+
+After a stop it starts again by itself (launchd, or a new copy when started by hand); after a third stop
+within an hour it stays stopped and says so in a notification. Each tick also runs in an autorelease pool:
+Foundation calls on the monitor thread used to leak ~1.3 MB a day.
+
 **Tracking it over time** (so a future regression can be investigated):
 - `self_samples` stores, every history row, the daemon's exact CPU over the interval (cpu-time delta,
   so all of its work counts) and its memory, plus all spike-log processes together. The first interval
@@ -496,7 +511,8 @@ is DEBUG, enabled with `SPIKE_LOG_DEBUG=1`. The log rotates at 1 MB × 3.
 | `~/.config/spike-log/config.toml` | Settings |
 | `~/Library/Application Support/spike-log/history.db` (+ `-wal`, `-shm`) | History |
 | `~/Library/Application Support/spike-log/daemon.lock` | Single-instance lock, holds the daemon PID |
-| `~/Library/Logs/spike-log/` | `spike-log.log`, launchd `stdout.log` / `stderr.log` |
+| `~/Library/Application Support/spike-log/guard.json` | The last 20 times spike-log stopped itself (D-047) |
+| `~/Library/Logs/spike-log/` | `spike-log.log`, launchd `stdout.log` / `stderr.log`, `stall-threads.txt` after a stall |
 | `~/Library/LaunchAgents/com.spike-log.agent.plist` | Only when start-at-login is on |
 | `~/.local/bin/spike-log` | Symlink to the launcher |
 
