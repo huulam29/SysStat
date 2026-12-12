@@ -99,6 +99,18 @@ class Store:
                                    WHERE end_ts IS NULL""")
                 self.db.commit()
         self.db.row_factory = sqlite3.Row
+        self._identity = self._file_identity()
+
+    def _file_identity(self) -> tuple[int, int] | None:
+        try:
+            st = self.path.stat()
+        except OSError:
+            return None
+        return st.st_dev, st.st_ino
+
+    def replaced(self) -> bool:
+        """True if the file was deleted, moved or replaced since it was opened (D-048)."""
+        return self._file_identity() != self._identity
 
     def _open_rw(self, check: bool) -> None:
         self.db = sqlite3.connect(self.path, check_same_thread=False)
@@ -122,13 +134,7 @@ class Store:
             self.db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
     def _quarantine(self, exc: Exception) -> None:
-        stamp = time.strftime("%Y%m%d-%H%M%S")
-        for suffix in ("", "-wal", "-shm"):
-            p = Path(str(self.path) + suffix)
-            if p.exists():
-                p.rename(Path(f"{self.path}.damaged-{stamp}{suffix}"))
-        log.error("History database %s is damaged (%s); moved it aside as %s.damaged-%s and started a "
-                  "new one", self.path, exc, self.path.name, stamp)
+        quarantine(self.path, exc)
 
     def close(self) -> None:
         self.db.close()
@@ -335,6 +341,21 @@ class Store:
     def latest_sample_ts(self) -> float | None:
         row = self.db.execute("SELECT MAX(ts) AS t FROM samples").fetchone()
         return row["t"] if row else None
+
+
+def quarantine(path: Path, exc: Exception) -> None:
+    """Move a damaged database and its WAL aside, so a new one can start in its place."""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    for suffix in ("", "-wal", "-shm"):
+        p = Path(str(path) + suffix)
+        if p.exists():
+            p.rename(Path(f"{path}.damaged-{stamp}{suffix}"))
+    log.error("History database %s is damaged (%s); moved it aside as %s.damaged-%s and started a "
+              "new one", path, exc, path.name, stamp)
+
+
+def is_damaged(exc: BaseException) -> bool:
+    return getattr(exc, "sqlite_errorname", "") in ("SQLITE_CORRUPT", "SQLITE_NOTADB")
 
 
 def record_process_action(path: Path, app: str, action: str, pids: list[int], result: str,

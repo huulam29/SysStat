@@ -1,4 +1,5 @@
 import time
+from pathlib import Path
 
 import pytest
 
@@ -304,3 +305,120 @@ def test_headless_trip_exits_with_an_error(trip_env):
     spawned, _ = trip_env
     assert _trip(Monitor(), relaunch=False) == 1
     assert not spawned
+
+
+def _history_tick(m):
+    m.last_history = time.time() - 3600
+    m.tick()
+
+
+def _errors(caplog, text):
+    return [r for r in caplog.records if r.levelname == "ERROR" and text in r.getMessage()]
+
+
+def test_failing_history_is_logged_once_then_its_recovery(monkeypatch, caplog):
+    import logging
+    import sqlite3
+
+    caplog.set_level(logging.INFO)
+    m = Monitor()
+    real = m.store.add_snapshot
+
+    def full(*a, **k):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(m.store, "add_snapshot", full)
+    for _ in range(5):
+        _history_tick(m)
+    assert len(_errors(caplog, "Could not record history")) == 1, "one error, not one per sample (D-048)"
+    monkeypatch.setattr(m.store, "add_snapshot", real)
+    _history_tick(m)
+    assert sum("works again" in r.getMessage() for r in caplog.records) == 1
+    assert m.store.samples(0), "history is written again"
+    m.close()
+
+
+def test_the_same_tick_failure_is_logged_in_full_once(monkeypatch, caplog):
+    import logging
+
+    caplog.set_level(logging.INFO)
+    m = Monitor()
+    rounds = []
+
+    def broken():
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(m, "tick", broken)
+    monkeypatch.setattr(m, "check_self", lambda: None)
+    monkeypatch.setattr(m.stop_event, "wait", rounds.append)
+    monkeypatch.setattr(m.stop_event, "is_set", lambda: len(rounds) >= 5)
+    m.run()
+    assert len(_errors(caplog, "Tick failed")) == 1
+    m.close()
+
+
+def test_a_deleted_database_is_replaced_and_keeps_the_open_spike(monkeypatch):
+    from spike_log import paths
+
+    _cpu_only_config()
+    m = Monitor()
+    m.alert_sink = lambda a: None
+    time.sleep(1.5)
+    m.tick()
+    assert len(m.store.spikes(0)) == 1
+    for suffix in ("", "-wal", "-shm"):
+        Path(str(paths.db_file()) + suffix).unlink(missing_ok=True)
+    m.tick()
+    assert paths.db_file().exists(), "a new file is started (D-048)"
+    spikes = m.store.spikes(0)
+    assert len(spikes) == 1 and spikes[0].end_ts is None, "the spike in progress moves to the new file"
+    m.close()
+
+
+def test_a_damaged_database_is_moved_aside_and_started_again(monkeypatch):
+    import sqlite3
+
+    from spike_log import paths
+    from spike_log.daemon import DAMAGED_FAILURES
+
+    m = Monitor()
+
+    def malformed(*a, **k):
+        exc = sqlite3.DatabaseError("database disk image is malformed")
+        exc.sqlite_errorname = "SQLITE_CORRUPT"
+        raise exc
+
+    damaged = m.store
+    monkeypatch.setattr(damaged, "add_snapshot", malformed)
+    for _ in range(DAMAGED_FAILURES):
+        _history_tick(m)
+    assert m.store is not damaged
+    assert list(paths.data_dir().glob("history.db.damaged-*")), "the damaged file is kept for a look"
+    _history_tick(m)
+    assert m.store.samples(0), "the new file records history"
+    m.close()
+
+
+def test_daemon_runs_without_a_database_and_opens_it_later(monkeypatch):
+    import sqlite3
+
+    from spike_log import daemon
+
+    _cpu_only_config()
+    real_store = daemon.Store
+
+    def cannot_open(*a, **k):
+        raise sqlite3.OperationalError("unable to open database file")
+
+    monkeypatch.setattr(daemon, "Store", cannot_open)
+    m = Monitor()
+    shown = []
+    m.alert_sink = shown.append
+    time.sleep(1.5)
+    m.tick()
+    assert m.store is None and [a.title for a in shown] == ["High CPU"], "alerts work without history"
+    monkeypatch.setattr(daemon, "Store", real_store)
+    m._next_open = 0.0
+    m.tick()
+    assert m.store is not None and len(m.store.spikes(0)) == 1, "the open spike is written once it opens"
+    m.close()

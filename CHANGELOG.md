@@ -22,6 +22,14 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
 
 - The menu bar app no longer grows by about 1.3 MB a day: the free-space check leaked memory.
 - An unusually slow sample no longer makes the next ones run back to back.
+- A history database that stops working no longer fills the log: the problem is logged once, and
+  again when it is solved.
+- A history database deleted or moved while spike-log runs is replaced by a new one at once; before,
+  history went into the deleted file until the next restart.
+- A history database damaged while spike-log runs is set aside and replaced at once, not at the next
+  start.
+- spike-log starts even when its history database can't be opened: alerts work, and history starts once
+  the file can be opened. Before, it failed and was restarted every 30 seconds.
 
 ## [0.3.3] - 2026-12-11
 

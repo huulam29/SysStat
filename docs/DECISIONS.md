@@ -411,3 +411,26 @@ and ~0.45% CPU over hours) and stressed each part:
 The limits are fixed, not settings: they sit about 10× above normal use, so they only catch faults, and a
 user should not have to tune them. The dashboard is not guarded: it runs only while someone looks at it,
 and quitting it is one key.
+
+### D-048: The history database can fail without taking spike-log with it
+SQLite has no server and no pool: the daemon holds one connection, each dashboard one read-only connection,
+and short commands open and close their own. What can fail is the file, so the daemon treats each failure
+as the file's and keeps sampling and alerting (D-014):
+- **Logged once.** Every database call goes through `Monitor._db`; the first failure of each kind of write
+  is an error, repeats are DEBUG, and the first success after it says it works again. A sample that fails
+  the same way is likewise logged in full once. Before, a lasting failure logged a traceback every 5 s,
+  about 17,000 a day, and the log (4 MB) lost the lines that said why within an hour.
+- **Deleted or moved file.** SQLite keeps writing to a file it has open even after it is deleted, so
+  history went nowhere until a restart. The store remembers the file's device and inode; the daemon
+  compares them at each sample (one `stat`) and starts a new file when they differ. Spikes still open
+  move to it, written at their next event. The check is at the start of a sample, not inside a write,
+  so a spike update never reaches the new file with the old file's row number.
+- **Damaged file.** `SQLITE_CORRUPT` or `SQLITE_NOTADB` three times in a row for the same write moves
+  the file aside, as start-up already does (`store.quarantine`), and starts a new one at once. Full or
+  locked is never treated as damage. Repairing in place beats restarting through the guard (D-047): no gap
+  in sampling, and no use of the restart budget. Tried on a real 40 MB file damaged under a running copy.
+- **Cannot open at start-up.** The daemon used to crash, and launchd restarted it every 30 s for ever,
+  each start costing a second or two of CPU. Now it runs without history, alerts still show, and it tries
+  to open the file again every 30 s.
+
+A dashboard keeps reading the file it opened; after a replacement it shows the new history once reopened.

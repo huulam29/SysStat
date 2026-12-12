@@ -65,6 +65,10 @@ spike-log watches its own use and steps back before it can slow your Mac down:
 `spike-log status` and the dashboard's Menu bar tab show the last stop for a week; the log has the details,
 and `stall-threads.txt` in the log folder shows where it hung after a stall.
 
+If the history database can't be written (disk full, file deleted or damaged), alerts keep working.
+A deleted file is replaced and a damaged one is moved aside as `history.db.damaged-<time>`; either way
+history continues in a new file. The log says once when it stopped working and once when it works again.
+
 ## Versions
 
 The version is shown by `spike-log --version` and `spike-log status`, in the dashboard's header, and at the

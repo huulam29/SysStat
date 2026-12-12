@@ -389,6 +389,14 @@ Decisions:
 - **Damaged database:** the daemon runs `PRAGMA quick_check` when it opens the file; if the file is
   damaged it is renamed `history.db.damaged-<time>` and a new one started (logged), instead of a crash
   that launchd would restart forever. Locked or full disks are not treated as damage.
+- **When the database fails while running** (D-048): no server or connection pool is involved (one
+  connection in the daemon, one read-only per dashboard), so the failures are the file's own.
+  | Failure | What the daemon does |
+  |---|---|
+  | Disk full, locked | Alerts still show; the failure is logged once, retried quietly, and its end logged |
+  | File deleted or moved | Noticed at the next sample; a new file is started and open spikes move to it |
+  | File damaged | After 3 failed writes it is moved aside as `history.db.damaged-<time>`, a new one started |
+  | Cannot open at start-up | Runs without history and tries again every 30 s |
 - **Only the daemon ends leftover spikes** (`Store(owner=True)`), at the last record before it stopped.
   Other writers (`spike-log cleanup`) no longer close the running daemon's live spikes.
 - **Schema evolves by `CREATE … IF NOT EXISTS`**; queries on newer tables tolerate older databases

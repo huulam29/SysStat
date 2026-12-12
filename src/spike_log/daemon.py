@@ -20,6 +20,7 @@ import psutil
 from . import __version__, control, notify, paths, procinfo
 from . import config as config_mod
 from . import guard as guard_mod
+from . import store as store_mod
 from .alerts import GAP_INTERVALS, MIN_GAP_SECONDS, Alert, Engine, Result, SpikeEvent
 from .collector import SELF_APP, AppUsage, Collector, Snapshot
 from .store import Store
@@ -29,6 +30,8 @@ GB = 1024**3
 OWN_CPU_WARNING_PERCENT = guard_mod.CPU_LIMIT_PERCENT
 ALERTS_PER_MINUTE = 5
 EXIT_RESTART = 75
+REOPEN_SECONDS = 30.0
+DAMAGED_FAILURES = 3
 
 
 def _autorelease_pool():
@@ -98,7 +101,7 @@ class Monitor:
         config_mod.ensure_exists()
         self.watcher = config_mod.Watcher()
         self.collector = Collector(system_processes=self.cfg.sampling.system_processes)
-        self.store = Store(owner=True, recover=True)
+        self.store: Store | None = None
         self.engine = Engine()
         self.window = _Window()
         self.last_history = time.time()
@@ -106,6 +109,10 @@ class Monitor:
         self.last_tick: float | None = None
         self.spike_ids: dict[tuple[str, str], int] = {}
         self._unsaved: dict[tuple[str, str], SpikeEvent] = {}
+        self._open_events: dict[tuple[str, str], SpikeEvent] = {}
+        self._db_errors: dict[str, int] = {}
+        self._next_open = 0.0
+        self._tick_error: str | None = None
         self.latest: Snapshot | None = None
         self._lock = threading.Lock()
         self._recent_alerts: list[tuple[float, str]] = []
@@ -119,6 +126,7 @@ class Monitor:
         self._pool = _autorelease_pool()
         self._delivered: deque[float] = deque(maxlen=ALERTS_PER_MINUTE)
         self._held = 0
+        self._open_store()
 
     @property
     def cfg(self) -> config_mod.Config:
@@ -141,8 +149,12 @@ class Monitor:
             try:
                 with self._pool():  # D-047
                     self.tick()
-            except Exception:
-                log.exception("Tick failed")
+            except Exception as exc:
+                self._tick_failed(exc)
+            else:
+                if self._tick_error is not None:
+                    log.info("Sampling works again")
+                    self._tick_error = None
             trip = self.check_self()
             if trip is not None:
                 self.on_trip(trip)
@@ -150,6 +162,15 @@ class Monitor:
             self.guard.beat("monitor thread", self.interval)
             busy = time.monotonic() - t0
             self.stop_event.wait(max(self.interval / 2, self.interval - busy))  # D-047
+
+    def _tick_failed(self, exc: Exception) -> None:
+        """Log a failure in full once; the same failure again only at DEBUG (D-048)."""
+        what = f"{type(exc).__name__}: {exc}"
+        if what != self._tick_error:
+            self._tick_error = what
+            log.exception("Tick failed; the same error again is logged only with SPIKE_LOG_DEBUG=1")
+        else:
+            log.debug("Tick failed again: %s", what)
 
     def check_self(self) -> guard_mod.Trip | None:
         try:
@@ -168,6 +189,7 @@ class Monitor:
         if self.watcher.poll():
             self.collector.system_processes = self.cfg.sampling.system_processes
         snap = self.collector.sample()
+        self._ensure_store()  # D-048
         now = snap.ts
         gap = max(MIN_GAP_SECONDS, GAP_INTERVALS * self.cfg.sampling.live_interval)  # D-011
         if self.last_tick is not None and now - self.last_tick > gap:
@@ -182,13 +204,14 @@ class Monitor:
             agg = self.window.result()
             if agg is not None:
                 sp = self.cfg.sampling
-                self.store.add_snapshot(agg, sp.top_n, sp.app_min_cpu, int(sp.app_min_mem_mb * 1024**2))
+                self._db("record history", "add_snapshot", agg, sp.top_n, sp.app_min_cpu,
+                         int(sp.app_min_mem_mb * 1024**2))
                 self._record_self(now, agg)
                 log.debug("history row written: cpu=%.1f mem=%.1f", agg.cpu, agg.mem_percent)
             self.window = _Window()
             self.last_history = now
         if now - self.last_prune >= 3600:
-            self.store.prune(self.cfg.sampling.retention_days, now)
+            self._db("delete old history", "prune", self.cfg.sampling.retention_days, now)
             self.last_prune = now
             self.maybe_cleanup(now)
         return snap
@@ -196,10 +219,12 @@ class Monitor:
     def maybe_cleanup(self, now: float | None = None) -> None:
         """Daily database maintenance (also run at start-up when a day or more has passed)."""
         now = now or time.time()
-        last = float(self.store.get_meta("last_cleanup") or 0)
+        last = float(self._db("read the last cleanup time", "get_meta", "last_cleanup") or 0)
         if now - last < 86400:
             return
-        res = self.store.cleanup(self.cfg.sampling.retention_days, now)
+        res = self._db("clean up the database", "cleanup", self.cfg.sampling.retention_days, now)
+        if res is None:
+            return
         log.info("Database cleanup: %.1f MB -> %.1f MB%s", res["before"] / 2**20, res["after"] / 2**20,
                  "" if res["vacuumed"] else " (compaction skipped: database busy, retrying tomorrow)")
 
@@ -221,8 +246,8 @@ class Monitor:
             self._self_started = True
             return
         total = next((a for a in agg.apps if a.name == SELF_APP), None)
-        self.store.add_self_sample(ts, cpu, mem, max(total.cpu if total else 0.0, cpu),
-                                   max(total.rss if total else 0, mem))
+        self._db("record spike-log's own use", "add_self_sample", ts, cpu, mem,
+                 max(total.cpu if total else 0.0, cpu), max(total.rss if total else 0, mem))
         if cpu > OWN_CPU_WARNING_PERCENT:
             log.warning("spike-log itself used %.1f%% CPU over the last %.0fs", cpu, elapsed)
 
@@ -234,7 +259,7 @@ class Monitor:
                 self.alert_seq += 1
                 self._recent_alerts.insert(0, (a.ts, a.message))
                 del self._recent_alerts[10:]
-            self._db("record alert", self.store.add_alert, a.ts, a.rule, a.scope, a.value, a.threshold, a.message)
+            self._db("record alert", "add_alert", a.ts, a.rule, a.scope, a.value, a.threshold, a.message)
         for ev in res.spikes:
             self._spike(ev)
         self._deliver_held(snap.ts)
@@ -264,21 +289,84 @@ class Monitor:
         """Deliver an alert. The menu bar app replaces this with on-screen cards."""
         notify.send(a.title, a.message)
 
-    def _db(self, what: str, fn, *args):
-        try:
-            return fn(*args)
-        except (sqlite3.Error, OSError) as exc:
-            log.error("Could not %s: %s", what, exc)
+    def _db(self, what: str, method: str, *args):
+        """Call a Store method; a failure is logged once and retried quietly (D-014, D-048)."""
+        if not self._ensure_store():
             return None
+        try:
+            res = getattr(self.store, method)(*args)
+        except (sqlite3.Error, OSError) as exc:
+            if self._db_failed(what, exc) >= DAMAGED_FAILURES:
+                self._repair(exc)
+            return None
+        self._db_works(what)
+        return res
+
+    def _ensure_store(self) -> bool:
+        """An open Store on the file at paths.db_file(), reopened if that file was moved or deleted."""
+        if self.store is not None and self.store.replaced():
+            log.warning("The history database was moved or deleted; starting a new one")
+            self._drop_store()
+        return self.store is not None or self._open_store()
+
+    def _drop_store(self) -> None:
+        if self.store is not None:
+            with contextlib.suppress(sqlite3.Error):
+                self.store.close()
+            self.store = None
+        self.spike_ids.clear()
+        self._unsaved.update(self._open_events)
+        self._next_open = 0.0
+
+    def _open_store(self) -> bool:
+        now = time.monotonic()
+        if now < self._next_open:
+            return False
+        self._next_open = now + REOPEN_SECONDS
+        try:
+            store = Store(owner=True, recover=True)
+        except (sqlite3.Error, OSError) as exc:
+            self._db_failed("open the history database", exc)
+            return False
+        self.store = store
+        self._db_works("open the history database")
+        return True
+
+    def _repair(self, exc: Exception) -> None:
+        log.warning("The history database is damaged; moving it aside and starting a new one")
+        self._drop_store()
+        with contextlib.suppress(OSError):
+            store_mod.quarantine(paths.db_file(), exc)
+        self._db_errors = dict.fromkeys(self._db_errors, 0)
+        self._open_store()
+
+    def _db_failed(self, what: str, exc: Exception) -> int:
+        """Log the first failure of `what`; returns how many times in a row it failed on a damaged file."""
+        if what not in self._db_errors:
+            log.error("Could not %s: %s. Retrying quietly; alerts still show.", what, exc)
+            self._db_errors[what] = 0
+        else:
+            log.debug("Could not %s: %s", what, exc)
+        if store_mod.is_damaged(exc):
+            self._db_errors[what] += 1
+        return self._db_errors[what]
+
+    def _db_works(self, what: str) -> None:
+        if self._db_errors.pop(what, None) is not None:
+            log.info("The history database works again: could %s", what)
 
     def _spike(self, ev: SpikeEvent) -> None:
         key = (ev.rule, ev.scope)
+        if ev.action == "open":
+            self._open_events[key] = ev
+        elif ev.action == "close":
+            self._open_events.pop(key, None)
         if ev.action == "open":
             self._unsaved[key] = ev
             log.info("Spike started: %s %s value=%.1f", ev.rule, ev.scope, ev.value)
         pending = self._unsaved.get(key)
         if pending is not None and key not in self.spike_ids:
-            sid = self._db("record spike", self.store.open_spike, pending.rule, pending.scope, pending.ts,
+            sid = self._db("record spike", "open_spike", pending.rule, pending.scope, pending.ts,
                            pending.value, pending.top_apps or [])
             if sid is None:
                 if ev.action == "close":
@@ -287,17 +375,21 @@ class Monitor:
             self.spike_ids[key] = sid
             del self._unsaved[key]
         if ev.action == "update" and ev.new_peak and key in self.spike_ids:
-            self._db("update spike", self.store.update_spike, self.spike_ids[key], ev.value, ev.top_apps)
+            self._db("update spike", "update_spike", self.spike_ids[key], ev.value, ev.top_apps)
         elif ev.action == "close" and key in self.spike_ids:
-            self._db("close spike", self.store.close_spike, self.spike_ids.pop(key), ev.ts)
+            self._db("close spike", "close_spike", self.spike_ids.pop(key), ev.ts)
             log.info("Spike ended: %s %s", ev.rule, ev.scope)
 
     def close(self) -> None:
         end = self.last_tick or time.time()
-        for sid in self.spike_ids.values():
-            self._db("close spike", self.store.close_spike, sid, end)
+        if self.store is not None and not self.store.replaced():
+            for sid in self.spike_ids.values():
+                with contextlib.suppress(sqlite3.Error, OSError):
+                    self.store.close_spike(sid, end)
         self.spike_ids.clear()
-        self.store.close()
+        if self.store is not None:
+            with contextlib.suppress(sqlite3.Error):
+                self.store.close()
 
 
 QOS_CLASS_UTILITY = 0x11
