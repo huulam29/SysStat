@@ -11,6 +11,26 @@ patch version, unless the pull request chose one with `scripts/bump-version.sh`)
 
 ## [Unreleased]
 
+### Added
+
+- **spike-log guards itself.** Above 5% CPU for a minute it samples less often until it is light again;
+  if that is not enough, if it passes 200 MB of memory or stops responding for 5 minutes, it stops,
+  tells you, and starts again (at most twice an hour). `spike-log status` shows the last time.
+- More than 5 alerts in a minute show as one "More alerts" card; every alert is still recorded.
+
+### Fixed
+
+- The menu bar app no longer grows by about 1.3 MB a day: the free-space check leaked memory.
+- An unusually slow sample no longer makes the next ones run back to back.
+- A history database that stops working no longer fills the log: the problem is logged once, and
+  again when it is solved.
+- A history database deleted or moved while spike-log runs is replaced by a new one at once; before,
+  history went into the deleted file until the next restart.
+- A history database damaged while spike-log runs is set aside and replaced at once, not at the next
+  start.
+- spike-log starts even when its history database can't be opened: alerts work, and history starts once
+  the file can be opened. Before, it failed and was restarted every 30 seconds.
+
 ## [0.3.3] - 2026-12-11
 
 ### Removed

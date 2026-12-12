@@ -375,3 +375,62 @@ address, so existing clones and taps keep working. An install still on the old n
 hand: stop it, remove its login item, and move its three folders to the `spike-log` names.
 `scripts/setup-release-bot.sh` replaces any key whose title ends in "release bot (CI)", which covers the
 key created under the old name.
+
+### D-047: spike-log guards itself
+P1 is enforced at run time as well as measured: `guard.py` watches spike-log's own CPU, memory and threads
+and acts before it can weigh on the Mac. Found by an audit that measured the running app (flat at ~46 MB
+and ~0.45% CPU over hours) and stressed each part:
+- **Slow down first.** Own CPU above 5% of one core over a minute (normal: ~0.5%) doubles the interval
+  between samples, up to 8×; ten calm minutes below 2.5% halve it again. Sampling less often is the only
+  lever that cuts every per-tick cost at once (process scan, `ps`, database) without losing coverage of
+  any process.
+- **Then stop.** Still above the limit at 8× slower, a memory footprint above 200 MB (normal: ~46 MB),
+  or a thread that has not responded for 5 minutes (or 3 of its intervals, if longer) stops the process.
+  Memory is not slowed down first: a footprint that grew that far is a leak, and only a new process
+  gives the memory back.
+- **Start again, but not in a loop.** After a stop the process starts again: through launchd (a non-zero
+  exit, D-022) or, when started by hand, by launching a new copy. A third stop within an hour leaves it
+  stopped with a clean exit, so launchd does not restart it, and a notification says so. Stops are kept
+  in `guard.json` (the last 20), shown by `spike-log status` and the dashboard's Menu bar tab for a week.
+- **Stalls.** A watchdog thread checks every 15 s that the monitor thread finished a tick and that the main
+  thread answered a ping. Before stopping for a stall it writes every thread's stack to
+  `stall-threads.txt` in the log folder, the one clue to where it hung. The clock is `time.monotonic`,
+  which stops while the Mac sleeps, so waking up is not a stall.
+- **Autorelease pool per tick.** The free-space lookup (D-006) calls Foundation on the monitor thread,
+  which had no autorelease pool, so every call left its objects behind: 0.9 KB a call, 1.3 MB a day, with
+  no end (measured: +2.6 MB over 3,000 calls, 0 with a pool). Each tick now runs inside one.
+- **Alert bursts.** At most 5 alerts are shown a minute; more are stored and listed as usual (P3) and shown
+  as one "More alerts" card or notification once the minute has passed. Every alert used to start its own
+  `osascript` or card, so a burst (many apps over a limit at once, or a cooldown of 0: 420 alerts in one
+  tick in the stress test) made spike-log a spike of its own.
+- **Slow ticks don't spin.** The loop waits at least half the interval after a tick; before, a tick slower
+  than the interval was followed by a 0.5 s wait, i.e. sampling almost without pause.
+- **A stuck worker is not closed under its feet.** If the monitor thread does not stop within 10 s at quit,
+  the database is left as it is (SQLite's WAL keeps it consistent) instead of being closed while in use.
+
+The limits are fixed, not settings: they sit about 10× above normal use, so they only catch faults, and a
+user should not have to tune them. The dashboard is not guarded: it runs only while someone looks at it,
+and quitting it is one key.
+
+### D-048: The history database can fail without taking spike-log with it
+SQLite has no server and no pool: the daemon holds one connection, each dashboard one read-only connection,
+and short commands open and close their own. What can fail is the file, so the daemon treats each failure
+as the file's and keeps sampling and alerting (D-014):
+- **Logged once.** Every database call goes through `Monitor._db`; the first failure of each kind of write
+  is an error, repeats are DEBUG, and the first success after it says it works again. A sample that fails
+  the same way is likewise logged in full once. Before, a lasting failure logged a traceback every 5 s,
+  about 17,000 a day, and the log (4 MB) lost the lines that said why within an hour.
+- **Deleted or moved file.** SQLite keeps writing to a file it has open even after it is deleted, so
+  history went nowhere until a restart. The store remembers the file's device and inode; the daemon
+  compares them at each sample (one `stat`) and starts a new file when they differ. Spikes still open
+  move to it, written at their next event. The check is at the start of a sample, not inside a write,
+  so a spike update never reaches the new file with the old file's row number.
+- **Damaged file.** `SQLITE_CORRUPT` or `SQLITE_NOTADB` three times in a row for the same write moves
+  the file aside, as start-up already does (`store.quarantine`), and starts a new one at once. Full or
+  locked is never treated as damage. Repairing in place beats restarting through the guard (D-047): no gap
+  in sampling, and no use of the restart budget. Tried on a real 40 MB file damaged under a running copy.
+- **Cannot open at start-up.** The daemon used to crash, and launchd restarted it every 30 s for ever,
+  each start costing a second or two of CPU. Now it runs without history, alerts still show, and it tries
+  to open the file again every 30 s.
+
+A dashboard keeps reading the file it opened; after a replacement it shows the new history once reopened.

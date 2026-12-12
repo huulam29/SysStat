@@ -116,3 +116,28 @@ def test_cleanup_prunes_compacts_and_records_time(tmp_path):
     assert res["vacuumed"] and res["after"] <= res["before"]
     assert len(st.samples(0)) == 1
     assert float(st.get_meta("last_cleanup")) == now
+
+
+def test_store_notices_its_file_was_replaced(tmp_path):
+    from spike_log.store import Store
+
+    path = tmp_path / "h.db"
+    s = Store(path)
+    assert not s.replaced()
+    path.rename(tmp_path / "moved.db")
+    assert s.replaced()
+    Store(path).close()
+    assert s.replaced(), "a new file at the same path is not the one it has open"
+    s.close()
+
+
+def test_damage_is_told_apart_from_a_full_disk():
+    import sqlite3
+
+    from spike_log.store import is_damaged
+
+    corrupt = sqlite3.DatabaseError("database disk image is malformed")
+    corrupt.sqlite_errorname = "SQLITE_CORRUPT"
+    full = sqlite3.OperationalError("database or disk is full")
+    full.sqlite_errorname = "SQLITE_FULL"
+    assert is_damaged(corrupt) and not is_damaged(full) and not is_damaged(OSError("x"))

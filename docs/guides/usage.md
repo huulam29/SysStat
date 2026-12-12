@@ -47,7 +47,27 @@ open dashboard and edit config.
 |---|---|
 | `~/.config/spike-log/config.toml` | Settings (reloaded automatically by the agent) |
 | `~/Library/Application Support/spike-log/history.db` | SQLite history, pruned to 7 days |
+| `~/Library/Application Support/spike-log/guard.json` | When and why spike-log last stopped itself |
 | `~/Library/Logs/spike-log/` | Agent logs (errors, alerts, state changes; `SPIKE_LOG_DEBUG=1` for more) |
+
+## When spike-log uses too much itself
+
+spike-log watches its own use and steps back before it can slow your Mac down:
+
+- Above 5% CPU for a minute, it samples less often (up to 8×) until it is light again; the menu shows
+  "sampling N× less often" meanwhile.
+- If that is not enough, or its memory passes 200 MB, or it stops responding for 5 minutes, it stops
+  itself, tells you in a notification, and starts again.
+- After a third stop within an hour it stays stopped: start it again with `spike-log start`.
+- More than 5 alerts in a minute are shown as one "More alerts"; all of them stay in Recent alerts and
+  the Alerts tab.
+
+`spike-log status` and the dashboard's Menu bar tab show the last stop for a week; the log has the details,
+and `stall-threads.txt` in the log folder shows where it hung after a stall.
+
+If the history database can't be written (disk full, file deleted or damaged), alerts keep working.
+A deleted file is replaced and a damaged one is moved aside as `history.db.damaged-<time>`; either way
+history continues in a new file. The log says once when it stopped working and once when it works again.
 
 ## Versions
 

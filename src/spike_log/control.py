@@ -99,7 +99,7 @@ def _running_version() -> str | None:
         return None
 
 
-def _spawn_detached() -> None:
+def spawn_detached() -> None:
     subprocess.Popen(
         [str(paths.launcher()), "daemon", "--log-file"],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -123,9 +123,9 @@ def start() -> tuple[bool, str]:
         if _launchctl("print", _target()).returncode != 0:
             _launchctl("bootstrap", _domain(), str(paths.agent_plist()))
         if _launchctl("kickstart", _target()).returncode != 0:
-            _spawn_detached()
+            spawn_detached()
     else:
-        _spawn_detached()
+        spawn_detached()
     if _wait(True):
         return True, "Started spike-log in the menu bar."
     return False, f"spike-log did not start. See the logs in {paths.log_dir()}."
@@ -175,7 +175,7 @@ def enable_login() -> tuple[bool, str]:
     res = _launchctl("bootstrap", _domain(), str(paths.agent_plist()))
     if res.returncode != 0:
         if was_running:
-            _spawn_detached()
+            spawn_detached()
         return False, f"launchctl bootstrap failed: {res.stderr.strip()}"
     _wait(True)
     return True, "spike-log now starts at login, and is running in the menu bar."
@@ -189,7 +189,7 @@ def disable_login() -> tuple[bool, str]:
         paths.agent_plist().unlink()
     if st.managed_by_launchd:
         _wait(False, 10.0)
-        _spawn_detached()
+        spawn_detached()
         _wait(True)
     tail = " It is still running for this session." if st.running else ""
     return True, "spike-log no longer starts at login." + tail
